@@ -1,0 +1,26 @@
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Node / Build / Tooling artifacts
+node_modules/
+build/
+dist/
+coverage/
+.playwright-cli/
+.DS_Store
+*.log

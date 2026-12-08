@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniChat — Evrensel Yapay Zeka Yönlendiricisi</title>
+  <meta name="description" content="Tüm ücretsiz ve ücretli yapay zeka modellerini tek arayüzde birleştiren, öncelik sırasına göre otomatik yedeklemeli Gemini tarzı sohbet istemcisi." />
+
+  <!-- Fonts: Plus Jakarta Sans + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS v3 CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            canvas: '#131314',
+            surface: '#1e1f20',
+            elevated: '#282a2c',
+            borderSubtle: '#333538',
+            inkPrimary: '#e3e3e3',
+            inkMuted: '#9aa0a6',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Highlight.js & Marked.js -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/atom-one-dark.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/14.1.2/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="bg-canvas text-inkPrimary font-sans antialiased selection:bg-[#4285f4]/30 selection:text-white overflow-hidden">
+  <div id="appShell" class="flex h-dvh w-screen overflow-hidden relative">
+    <!-- Mobile sidebar backdrop -->
+    <div id="sidebarBackdrop" class="fixed inset-0 bg-black/60 z-30 hidden md:hidden" aria-hidden="true"></div>
+
+    <!-- Collapsible Left Sidebar -->
+    <aside id="sidebar" class="sidebar-panel fixed md:static inset-y-0 left-0 z-40 w-[288px] shrink-0 bg-surface border-r border-borderSubtle/70 flex flex-col transition-transform duration-200 ease-out" aria-label="Sohbet Geçmişi ve Ayarlar">
+      <div class="p-4 flex items-center justify-between gap-2 border-b border-borderSubtle/50">
+        <button id="newChatBtn" type="button" class="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-elevated hover:bg-[#323538] text-sm font-medium text-inkPrimary border border-borderSubtle/80 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]">
+          <span>+ Yeni sohbet</span>
+        </button>
+        <button id="closeSidebarMobileBtn" type="button" class="md:hidden p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors" aria-label="Kenar çubuğunu kapat">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="px-4 pt-3 pb-2 flex items-center justify-between">
+        <h2 class="text-xs font-semibold text-inkMuted tracking-wide">Son Sohbetler</h2>
+        <span id="chatCountBadge" class="text-xs font-mono tabular-nums text-inkMuted">0</span>
+      </div>
+
+      <nav id="chatList" class="flex-1 overflow-y-auto px-2 pb-3 space-y-1" aria-label="Sohbet Listesi">
+        <!-- Populated by app.js -->
+      </nav>
+
+      <div class="p-3 border-t border-borderSubtle/60 space-y-2">
+        <button id="openModelsModalBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-elevated hover:bg-[#323538] border border-borderSubtle/80 text-[13px] font-medium text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]">
+          <span class="flex items-center gap-1.5 whitespace-nowrap">
+            <span aria-hidden="true">⚡</span>
+            <span>Model Sıralaması &amp; API</span>
+          </span>
+          <span id="enabledModelCounter" class="text-[11px] font-mono tabular-nums text-inkMuted shrink-0">0 aktif</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0 h-full bg-canvas">
+      <!-- Top Bar -->
+      <header class="h-14 shrink-0 px-3 sm:px-4 md:px-6 border-b border-borderSubtle/50 flex items-center justify-between gap-2 sm:gap-4 bg-canvas/95 backdrop-blur-sm">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <button id="toggleSidebarBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-surface transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Kenar çubuğunu aç veya kapat">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
+          <span class="text-base sm:text-lg font-bold tracking-tight gemini-gradient-text whitespace-nowrap shrink-0">OmniChat</span>
+        </div>
+
+        <div class="flex items-center justify-end gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+          <div class="relative min-w-0">
+            <label for="routingSelect" class="sr-only">Yönlendirme Modu</label>
+            <select id="routingSelect" aria-label="Yönlendirme Modu" class="max-w-[125px] sm:max-w-[270px] bg-surface hover:bg-elevated border border-borderSubtle rounded-xl px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-medium text-inkPrimary truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4] cursor-pointer">
+              <option value="priority">🔀 Öncelik Sırası (Auto Fallback)</option>
+              <option value="free_first">🆓 Önce Ücretsiz Modeller</option>
+            </select>
+          </div>
+
+          <button id="systemPromptBtn" type="button" class="px-2 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Sistem Komutunu Düzenle">
+            <span class="hidden sm:inline">Sistem Komutu</span>
+            <span class="sm:hidden">Sistem</span>
+          </button>
+
+          <button id="exportActiveMdBtn" type="button" class="hidden px-2 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Aktif sohbeti Markdown olarak dışa aktar">
+            MD İndir
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Chat Viewport -->
+      <main id="chatViewport" class="flex-1 overflow-y-auto px-4 md:px-6 py-6 scroll-smooth">
+        <!-- Empty Welcome Screen -->
+        <section id="welcomeScreen" class="max-w-3xl mx-auto min-h-full flex flex-col justify-center py-8" aria-label="Karşılama Ekranı">
+          <div class="mb-10">
+            <h1 class="text-3xl sm:text-4xl md:text-[2.65rem] font-bold leading-tight tracking-tight gemini-gradient-text text-balance mb-3">
+              Merhaba, bugün hangi yapay zeka ile çalışalım?
+            </h1>
+            <p class="text-sm sm:text-base text-inkMuted max-w-2xl leading-relaxed">
+              Tüm ücretsiz ve ücretli modelleri öncelik sırasına dizin. Bir sağlayıcı hata verirse, ilk kelime akışından önce milisaniyeler içinde sıradaki modele geçilir.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5" role="list" aria-label="Hızlı Başlangıç Önerileri">
+            <button type="button" class="quick-prompt-card text-left p-4 rounded-2xl bg-surface hover:bg-elevated border border-borderSubtle/80 transition-colors flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" data-prompt="FastAPI ve SQLite WAL modunda yüksek eşzamanlılık için en iyi mimari pratikleri kod örnekleriyle özetle.">
+              <div>
+                <h3 class="text-sm font-semibold text-inkPrimary mb-1.5">Kod Mimari İncelemesi</h3>
+                <p class="text-xs text-inkMuted leading-relaxed">FastAPI ve SQLite WAL modunda yüksek eşzamanlılık için en iyi mimari pratikleri özetle.</p>
+              </div>
+              <span class="text-xs font-medium text-[#8ab4f8]">Soruyu gönder →</span>
+            </button>
+
+            <button type="button" class="quick-prompt-card text-left p-4 rounded-2xl bg-surface hover:bg-elevated border border-borderSubtle/80 transition-colors flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" data-prompt="Asenkron Python SSE akışında bağlantı kopmalarını, zaman aşımını ve yedek modele geçişi nasıl güvenle yönetebilirim?">
+              <div>
+                <h3 class="text-sm font-semibold text-inkPrimary mb-1.5">SSE Akış ve Hata Yönetimi</h3>
+                <p class="text-xs text-inkMuted leading-relaxed">Asenkron Python SSE akışında zaman aşımı ve otomatik yedekleme desenini anlat.</p>
+              </div>
+              <span class="text-xs font-medium text-[#8ab4f8]">Soruyu gönder →</span>
+            </button>
+
+            <button type="button" class="quick-prompt-card text-left p-4 rounded-2xl bg-surface hover:bg-elevated border border-borderSubtle/80 transition-colors flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" data-prompt="Büyük bir sohbet mesajları tablosu için SQLite indeksleme ve sorgu optimizasyonu örneği yaz.">
+              <div>
+                <h3 class="text-sm font-semibold text-inkPrimary mb-1.5">SQL Performans Analizi</h3>
+                <p class="text-xs text-inkMuted leading-relaxed">Büyük bir mesaj tablosu için indeksleme stratejisi ve sorgu optimizasyonu örneği yaz.</p>
+              </div>
+              <span class="text-xs font-medium text-[#8ab4f8]">Soruyu gönder →</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Active Messages Container -->
+        <section id="messagesContainer" class="max-w-3xl mx-auto space-y-6 hidden pb-6" aria-label="Sohbet Mesajları" aria-live="polite">
+          <!-- Populated dynamically -->
+        </section>
+      </main>
+
+      <!-- Bottom Input Bar -->
+      <footer class="shrink-0 px-4 md:px-6 pb-4 pt-2 bg-canvas">
+        <div class="max-w-3xl mx-auto">
+          <form id="chatForm" class="bg-surface border border-borderSubtle focus-within:border-[#4285f4]/80 rounded-2xl p-2.5 pl-4 flex items-end gap-2.5 transition-colors">
+            <label for="messageInput" class="sr-only">Mesajınızı yazın</label>
+            <textarea
+              id="messageInput"
+              rows="1"
+              placeholder="OmniChat'e bir mesaj yazın..."
+              title="Gönder: Enter, Yeni satır: Shift+Enter"
+              class="flex-1 bg-transparent text-sm sm:text-[15px] text-inkPrimary placeholder:text-inkMuted resize-none max-h-48 py-2 focus:outline-none leading-relaxed"
+            ></textarea>
+
+            <button
+              id="sendOrStopBtn"
+              type="submit"
+              class="px-4 py-2 rounded-xl bg-[#4285f4] hover:bg-[#5b95f5] disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            >
+              Gönder
+            </button>
+          </form>
+          <p class="mt-2 text-center text-[11px] text-inkMuted">
+            OmniChat yerel SQLite veritabanınızı kullanır; API anahtarlarınız yalnızca seçtiğiniz sağlayıcılara gönderilir.
+          </p>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Model Ranking & API Modal -->
+  <div id="modelsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modelsModalTitle">
+    <div class="w-full max-w-4xl max-h-[90dvh] bg-surface border border-borderSubtle rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between gap-4">
+        <div>
+          <h2 id="modelsModalTitle" class="text-lg font-bold text-inkPrimary">Model Sıralaması &amp; API Yönetimi</h2>
+          <p class="text-xs text-inkMuted mt-0.5">Modelleri sürükleyerek veya ok tuşlarıyla sıralayın, anahtar kaydedin ve canlı bağlantı testi yapın.</p>
+        </div>
+        <button id="closeModelsModalBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors" aria-label="Model ayarları penceresini kapat">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Modal Tabs -->
+      <div class="px-5 pt-3 border-b border-borderSubtle/70 flex items-center gap-2" role="tablist" aria-label="Model Yönetimi Sekmeleri">
+        <button id="tabListModels" type="button" role="tab" aria-selected="true" aria-controls="panelListModels" class="px-4 py-2 text-sm font-semibold rounded-t-xl border-b-2 border-[#4285f4] text-inkPrimary whitespace-nowrap shrink-0">
+          Kayıtlı Modeller ve Sıralama
+        </button>
+        <button id="tabAddModel" type="button" role="tab" aria-selected="false" aria-controls="panelAddModel" class="px-4 py-2 text-sm font-medium rounded-t-xl border-b-2 border-transparent text-inkMuted hover:text-inkPrimary whitespace-nowrap shrink-0">
+          Yeni Model Ekle
+        </button>
+      </div>
+
+      <!-- Tab Panel 1: Model List & Priority Ranking -->
+      <div id="panelListModels" role="tabpanel" aria-labelledby="tabListModels" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Tab Panel 2: Add Model with Presets -->
+      <div id="panelAddModel" role="tabpanel" aria-labelledby="tabAddModel" class="flex-1 overflow-y-auto p-4 sm:p-5 hidden space-y-4">
+        <div>
+          <h3 class="text-sm font-semibold text-inkPrimary mb-1">Hazır Sağlayıcı Şablonları</h3>
+          <p class="text-xs text-inkMuted mb-2.5">Bir sağlayıcı seçin; temel URL ve önerilen model kimliği forma otomatik doldurulur.</p>
+          <div id="presetsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <form id="addModelForm" class="space-y-3 pt-3 border-t border-borderSubtle/70 pb-2">
+          <div id="presetPopularModelsWrap" class="hidden space-y-1.5">
+            <span class="text-xs font-medium text-inkMuted">Önerilen Modeller (Tıklayarak Seç):</span>
+            <div id="presetPopularModels" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="addDisplayName" class="block text-xs font-medium text-inkMuted mb-1.5">Görünen Ad</label>
+              <input id="addDisplayName" name="display_name" type="text" required placeholder="Örn: DeepSeek V3" class="w-full px-3 py-2 rounded-xl bg-canvas border border-borderSubtle text-sm text-inkPrimary focus:outline-none focus:border-[#4285f4]" />
+            </div>
+
+            <div>
+              <label for="addProviderType" class="block text-xs font-medium text-inkMuted mb-1.5">Sağlayıcı Protokolü</label>
+              <select id="addProviderType" name="provider_type" class="w-full px-3 py-2 rounded-xl bg-canvas border border-borderSubtle text-sm text-inkPrimary focus:outline-none focus:border-[#4285f4]">
+                <option value="gemini">Google Gemini (REST/SSE)</option>
+                <option value="openai_compat">OpenAI Uyumlu (Groq, NIM, OpenRouter, Ollama...)</option>
+                <option value="anthropic">Anthropic Claude (Messages SSE)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="addModelId" class="block text-xs font-medium text-inkMuted mb-1.5">Model ID</label>
+              <input id="addModelId" name="model_id" type="text" required placeholder="Örn: deepseek-chat" class="w-full px-3 py-2 rounded-xl bg-canvas border border-borderSubtle text-sm font-mono text-inkPrimary focus:outline-none focus:border-[#4285f4]" />
+            </div>
+
+            <div>
+              <label for="addTier" class="block text-xs font-medium text-inkMuted mb-1.5">Katman</label>
+              <select id="addTier" name="tier" class="w-full px-3 py-2 rounded-xl bg-canvas border border-borderSubtle text-sm text-inkPrimary focus:outline-none focus:border-[#4285f4]">
+                <option value="free">FREE (Ücretsiz)</option>
+                <option value="paid">PAID (Ücretli)</option>
+                <option value="local">LOCAL (Yerel)</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="addBaseUrl" class="block text-xs font-medium text-inkMuted mb-1.5">Temel URL (Base URL)</label>
+              <input id="addBaseUrl" name="base_url" type="url" required placeholder="https://api.deepseek.com/v1" class="w-full px-3 py-2 rounded-xl bg-canvas border border-borderSubtle text-sm font-mono text-inkPrimary focus:outline-none focus:border-[#4285f4]" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="addApiKey" class="block text-xs font-medium text-inkMuted">API Anahtarı (Yerel modeller için boş bırakılabilir)</label>
+                <a id="presetDocsLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-xs text-[#8ab4f8] hover:underline hidden">API Anahtarı Al ↗</a>
+              </div>
+              <input id="addApiKey" name="api_key" type="password" placeholder="sk-... veya AIza..." class="w-full px-3 py-2 rounded-xl bg-canvas border border-borderSubtle text-sm font-mono text-inkPrimary focus:outline-none focus:border-[#4285f4]" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-2">
+            <label class="inline-flex items-center gap-2 text-sm text-inkPrimary cursor-pointer">
+              <input id="addIsEnabled" name="is_enabled" type="checkbox" checked class="w-4 h-4 rounded accent-[#4285f4]" />
+              <span>Eklendikten hemen sonra etkinleştir</span>
+            </label>
+
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#4285f4] hover:bg-[#5b95f5] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0">
+              Modeli Ekle
+            </button>
+          </div>
+          <p id="addModelFeedback" class="text-xs hidden"></p>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- System Prompt Modal -->
+  <div id="systemPromptModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="systemPromptModalTitle">
+    <div class="w-full max-w-xl bg-surface border border-borderSubtle rounded-2xl overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+        <h2 id="systemPromptModalTitle" class="text-base font-bold text-inkPrimary">Sistem Komutu Düzenleyici</h2>
+        <button id="closeSystemPromptBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors" aria-label="Sistem komutu penceresini kapat">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="systemPromptForm" class="p-5 space-y-4">
+        <div>
+          <label for="systemPromptTextarea" class="block text-xs font-medium text-inkMuted mb-2">
+            Yapay zekanın rolünü, yanıt dilini ve üslubunu belirleyen sistem talimatı:
+          </label>
+          <textarea id="systemPromptTextarea" rows="5" required class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-borderSubtle text-sm text-inkPrimary leading-relaxed focus:outline-none focus:border-[#4285f4]"></textarea>
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <button id="resetSystemPromptBtn" type="button" class="px-3.5 py-2 rounded-xl bg-elevated hover:bg-[#323538] text-xs font-medium text-inkMuted hover:text-inkPrimary transition-colors">
+            Varsayılana Sıfırla
+          </button>
+          <div class="flex items-center gap-2">
+            <button id="cancelSystemPromptBtn" type="button" class="px-4 py-2 rounded-xl bg-elevated hover:bg-[#323538] text-sm font-medium text-inkPrimary transition-colors">
+              İptal
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#4285f4] hover:bg-[#5b95f5] text-white text-sm font-semibold transition-colors">
+              Kaydet
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBanner" role="status" aria-live="polite" class="fixed bottom-20 right-5 z-50 hidden px-4 py-2.5 rounded-xl bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkPrimary shadow-xl"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

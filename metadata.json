@@ -1,0 +1,8 @@
+{
+  "name": "OmniChat",
+  "description": "Universal AI Router & Google Gemini-style chat interface with priority fallback, free-first routing, health probes, and real-time SSE streaming.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
