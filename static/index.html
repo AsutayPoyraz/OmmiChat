@@ -58,6 +58,18 @@
         </button>
       </div>
 
+      <!-- Chat Search -->
+      <div class="px-3 pt-3">
+        <label for="chatSearchInput" class="sr-only">Sohbetlerde ara</label>
+        <input
+          id="chatSearchInput"
+          type="search"
+          placeholder="Sohbetlerde ara..."
+          aria-label="Sohbetlerde ara"
+          class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-borderSubtle text-xs text-inkPrimary placeholder:text-inkMuted focus:outline-none focus:border-[#4285f4]"
+        />
+      </div>
+
       <div class="px-4 pt-3 pb-2 flex items-center justify-between">
         <h2 class="text-xs font-semibold text-inkMuted tracking-wide">Son Sohbetler</h2>
         <span id="chatCountBadge" class="text-xs font-mono tabular-nums text-inkMuted">0</span>
@@ -81,35 +93,45 @@
     <!-- Main Workspace -->
     <div class="flex-1 flex flex-col min-w-0 h-full bg-canvas">
       <!-- Top Bar -->
-      <header class="h-14 shrink-0 px-3 sm:px-4 md:px-6 border-b border-borderSubtle/50 flex items-center justify-between gap-2 sm:gap-4 bg-canvas/95 backdrop-blur-sm">
-        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
-          <button id="toggleSidebarBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-surface transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Kenar çubuğunu aç veya kapat">
+      <header class="min-h-14 shrink-0 px-3 sm:px-4 md:px-6 py-2 sm:py-0 border-b border-borderSubtle/50 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-2 sm:gap-2.5 bg-canvas/95 backdrop-blur-sm">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button id="toggleSidebarBtn" type="button" class="p-1.5 sm:p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-surface transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Kenar çubuğunu aç veya kapat">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
           </button>
           <span class="text-base sm:text-lg font-bold tracking-tight gemini-gradient-text whitespace-nowrap shrink-0">OmniChat</span>
         </div>
 
-        <div class="flex items-center justify-end gap-1.5 sm:gap-2.5 min-w-0 flex-1">
-          <div class="relative min-w-0">
-            <label for="routingSelect" class="sr-only">Yönlendirme Modu</label>
-            <select id="routingSelect" aria-label="Yönlendirme Modu" class="max-w-[125px] sm:max-w-[270px] bg-surface hover:bg-elevated border border-borderSubtle rounded-xl px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-medium text-inkPrimary truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4] cursor-pointer">
-              <option value="priority">🔀 Öncelik Sırası (Auto Fallback)</option>
-              <option value="free_first">🆓 Önce Ücretsiz Modeller</option>
-            </select>
+        <!-- Mode Switcher + Secondary Controls -->
+        <div class="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 sm:order-3">
+          <div class="flex items-center p-0.5 rounded-xl bg-surface border border-borderSubtle shrink-0" role="group" aria-label="Çalışma Modu">
+            <button id="modeChatBtn" type="button" aria-pressed="true" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-elevated text-inkPrimary transition-colors whitespace-nowrap shrink-0">
+              Sohbet
+            </button>
+            <button id="modeArenaBtn" type="button" aria-pressed="false" class="px-2.5 py-1 rounded-lg text-xs font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0">
+              Arena
+            </button>
           </div>
 
-          <button id="systemPromptBtn" type="button" class="px-2 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Sistem Komutunu Düzenle">
-            <span class="hidden sm:inline">Sistem Komutu</span>
-            <span class="sm:hidden">Sistem</span>
+          <button id="systemPromptBtn" type="button" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Sistem Komutu ve Parametreleri Düzenle">
+            <span class="hidden sm:inline">Sistem &amp; Ayarlar</span>
+            <span class="sm:hidden">Ayar</span>
           </button>
 
-          <button id="exportActiveMdBtn" type="button" class="hidden px-2 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Aktif sohbeti Markdown olarak dışa aktar">
-            MD İndir
+          <button id="exportActiveMdBtn" type="button" class="hidden px-2.5 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Aktif sohbeti Markdown olarak dışa aktar">
+            MD
           </button>
+        </div>
+
+        <div id="routingSelectWrap" class="relative w-full sm:w-auto sm:ml-auto min-w-0 sm:order-2">
+          <label for="routingSelect" class="sr-only">Yönlendirme Modu</label>
+          <select id="routingSelect" aria-label="Yönlendirme Modu" class="w-full sm:w-auto sm:max-w-[240px] bg-surface hover:bg-elevated border border-borderSubtle rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium text-inkPrimary truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4] cursor-pointer">
+            <option value="priority">🔀 Öncelik Sırası (Auto Fallback)</option>
+            <option value="free_first">🆓 Önce Ücretsiz Modeller</option>
+          </select>
         </div>
       </header>
 
-      <!-- Scrollable Chat Viewport -->
+      <!-- Scrollable Viewport -->
       <main id="chatViewport" class="flex-1 overflow-y-auto px-4 md:px-6 py-6 scroll-smooth">
         <!-- Empty Welcome Screen -->
         <section id="welcomeScreen" class="max-w-3xl mx-auto min-h-full flex flex-col justify-center py-8" aria-label="Karşılama Ekranı">
@@ -153,18 +175,64 @@
         <section id="messagesContainer" class="max-w-3xl mx-auto space-y-6 hidden pb-6" aria-label="Sohbet Mesajları" aria-live="polite">
           <!-- Populated dynamically -->
         </section>
+
+        <!-- Arena Side-by-Side Comparison Workspace -->
+        <section id="arenaScreen" class="max-w-6xl mx-auto hidden space-y-5 pb-6" aria-label="Çoklu Model Kıyaslama Arenası">
+          <div class="rounded-2xl bg-surface border border-borderSubtle p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 class="text-base sm:text-lg font-bold text-inkPrimary">Çoklu Sağlayıcı Kıyaslama Arenası</h1>
+                <p class="text-xs text-inkMuted">Aynı soruyu seçtiğiniz 2–4 modele paralel gönderin; yanıt kalitesini, gecikmeyi ve hızı yan yana karşılaştırın.</p>
+              </div>
+              <span id="arenaSelectionCount" class="text-xs font-mono tabular-nums text-inkMuted">0 / 4 seçili</span>
+            </div>
+            <div id="arenaModelPicker" class="flex flex-wrap gap-2">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+          <div id="arenaResultsWrap" class="hidden space-y-4">
+            <div class="rounded-2xl bg-elevated/70 border border-borderSubtle px-4 py-3 text-sm text-inkPrimary">
+              <span class="text-xs font-semibold text-inkMuted block mb-1">Gönderilen İstek</span>
+              <p id="arenaPromptEcho" class="whitespace-pre-wrap leading-relaxed"></p>
+            </div>
+            <div id="arenaGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </section>
       </main>
 
       <!-- Bottom Input Bar -->
       <footer class="shrink-0 px-4 md:px-6 pb-4 pt-2 bg-canvas">
         <div class="max-w-3xl mx-auto">
-          <form id="chatForm" class="bg-surface border border-borderSubtle focus-within:border-[#4285f4]/80 rounded-2xl p-2.5 pl-4 flex items-end gap-2.5 transition-colors">
+          <!-- Attachment Preview Strip -->
+          <div id="attachmentPreviewBar" class="hidden flex-wrap gap-2 mb-2 px-1"></div>
+
+          <form id="chatForm" class="bg-surface border border-borderSubtle focus-within:border-[#4285f4]/80 rounded-2xl p-2 sm:p-2.5 flex items-end gap-2 transition-colors">
+            <input
+              id="fileAttachmentInput"
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.py,.js,.ts,.tsx,.jsx,.json,.sql,.html,.css,.yaml,.yml,.sh,.csv,.log"
+              class="hidden"
+            />
+            <button
+              id="attachFileBtn"
+              type="button"
+              class="p-2 rounded-xl text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]"
+              aria-label="Görsel veya kod dosyası ekle"
+              title="Görsel veya kod/metin dosyası ekle"
+            >
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+
             <label for="messageInput" class="sr-only">Mesajınızı yazın</label>
             <textarea
               id="messageInput"
               rows="1"
               placeholder="OmniChat'e bir mesaj yazın..."
-              title="Gönder: Enter, Yeni satır: Shift+Enter"
+              title="Gönder: Enter, Yeni satır: Shift+Enter, Görsel yapıştır: Ctrl+V"
               class="flex-1 bg-transparent text-sm sm:text-[15px] text-inkPrimary placeholder:text-inkMuted resize-none max-h-48 py-2 focus:outline-none leading-relaxed"
             ></textarea>
 
@@ -177,7 +245,7 @@
             </button>
           </form>
           <p class="mt-2 text-center text-[11px] text-inkMuted">
-            OmniChat yerel SQLite veritabanınızı kullanır; API anahtarlarınız yalnızca seçtiğiniz sağlayıcılara gönderilir.
+            OmniChat yerel SQLite veritabanınızı kullanır; görsel ve kod dosyalarını sürükleyip bırakabilirsiniz.
           </p>
         </div>
       </footer>
@@ -188,12 +256,20 @@
   <div id="modelsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modelsModalTitle">
     <div class="w-full max-w-4xl max-h-[90dvh] bg-surface border border-borderSubtle rounded-2xl flex flex-col overflow-hidden shadow-2xl">
       <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between gap-4">
-        <div>
+        <div class="min-w-0">
           <h2 id="modelsModalTitle" class="text-lg font-bold text-inkPrimary">Model Sıralaması &amp; API Yönetimi</h2>
-          <p class="text-xs text-inkMuted mt-0.5">Modelleri sürükleyerek veya ok tuşlarıyla sıralayın, anahtar kaydedin ve canlı bağlantı testi yapın.</p>
+          <p class="text-xs text-inkMuted mt-0.5">Modelleri sıralayın, parametreleri ayarlayın, canlı test yapın veya yerel OpenAI proxy uç noktasını kullanın.</p>
         </div>
-        <button id="closeModelsModalBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors" aria-label="Model ayarları penceresini kapat">
+        <button id="closeModelsModalBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors shrink-0" aria-label="Model ayarları penceresini kapat">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- OpenAI Proxy Info Strip -->
+      <div class="px-5 py-2.5 bg-canvas/70 border-b border-borderSubtle/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-inkMuted">OpenAI Uyumlu Yerel Proxy (VS Code / Cursor / SDK): <code id="proxyUrlText" class="font-mono text-inkPrimary"></code></span>
+        <button id="copyProxyUrlBtn" type="button" class="px-2.5 py-1 rounded-lg bg-elevated hover:bg-[#323538] border border-borderSubtle text-xs font-medium text-inkPrimary transition-colors whitespace-nowrap shrink-0">
+          Proxy URL Kopyala
         </button>
       </div>
 
@@ -287,11 +363,11 @@
     </div>
   </div>
 
-  <!-- System Prompt Modal -->
+  <!-- System Prompt & Generation Parameters Modal -->
   <div id="systemPromptModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="systemPromptModalTitle">
     <div class="w-full max-w-xl bg-surface border border-borderSubtle rounded-2xl overflow-hidden shadow-2xl">
       <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
-        <h2 id="systemPromptModalTitle" class="text-base font-bold text-inkPrimary">Sistem Komutu Düzenleyici</h2>
+        <h2 id="systemPromptModalTitle" class="text-base font-bold text-inkPrimary">Sistem Komutu &amp; Model Parametreleri</h2>
         <button id="closeSystemPromptBtn" type="button" class="p-2 rounded-lg text-inkMuted hover:text-inkPrimary hover:bg-elevated transition-colors" aria-label="Sistem komutu penceresini kapat">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
@@ -301,9 +377,32 @@
           <label for="systemPromptTextarea" class="block text-xs font-medium text-inkMuted mb-2">
             Yapay zekanın rolünü, yanıt dilini ve üslubunu belirleyen sistem talimatı:
           </label>
-          <textarea id="systemPromptTextarea" rows="5" required class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-borderSubtle text-sm text-inkPrimary leading-relaxed focus:outline-none focus:border-[#4285f4]"></textarea>
+          <textarea id="systemPromptTextarea" rows="4" required class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-borderSubtle text-sm text-inkPrimary leading-relaxed focus:outline-none focus:border-[#4285f4]"></textarea>
         </div>
-        <div class="flex items-center justify-between gap-3">
+
+        <div class="pt-3 border-t border-borderSubtle/70 space-y-3">
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-inkPrimary cursor-pointer">
+            <input id="overrideParamsCheck" type="checkbox" class="w-4 h-4 rounded accent-[#4285f4]" />
+            <span>Model varsayılanları yerine özel üretim parametrelerini uygula</span>
+          </label>
+
+          <div id="genParamsFields" class="grid grid-cols-1 sm:grid-cols-3 gap-3 opacity-50 pointer-events-none">
+            <div>
+              <label for="paramTemperature" class="block text-xs text-inkMuted mb-1">Temperature (0–2)</label>
+              <input id="paramTemperature" type="number" step="0.1" min="0" max="2" value="0.7" class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-borderSubtle text-xs font-mono tabular-nums text-inkPrimary" />
+            </div>
+            <div>
+              <label for="paramMaxTokens" class="block text-xs text-inkMuted mb-1">Max Tokens</label>
+              <input id="paramMaxTokens" type="number" step="128" min="64" max="128000" value="4096" class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-borderSubtle text-xs font-mono tabular-nums text-inkPrimary" />
+            </div>
+            <div>
+              <label for="paramTopP" class="block text-xs text-inkMuted mb-1">Top-P (0–1)</label>
+              <input id="paramTopP" type="number" step="0.05" min="0" max="1" value="1.0" class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-borderSubtle text-xs font-mono tabular-nums text-inkPrimary" />
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 pt-1">
           <button id="resetSystemPromptBtn" type="button" class="px-3.5 py-2 rounded-xl bg-elevated hover:bg-[#323538] text-xs font-medium text-inkMuted hover:text-inkPrimary transition-colors">
             Varsayılana Sıfırla
           </button>

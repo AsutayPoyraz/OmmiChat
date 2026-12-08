@@ -14,13 +14,16 @@
 
 | Feature | Description |
 | :--- | :--- |
-| **Priority Routing & Auto Fallback** | If a provider fails before the first token (`401`, `403`, `429`, `500`, timeout, connection error, or missing API key), OmniChat seamlessly skips to the next candidate in milliseconds without breaking the SSE stream. |
-| **Three Routing Modes** | Choose between `Priority Order (Auto Fallback)`, `Free Models First` (`FREE -> LOCAL -> PAID`), or pin a specific model directly from the top bar. |
-| **One-Click Health Probes & Telemetry** | Run live `"Reply with OK only"` latency checks, track average response times and success/failure counts, and inspect skipped fallback models directly under assistant replies. |
+| **Priority Routing & 429 Cooldowns** | If a provider fails before the first token (`401`, `403`, `429`, `500`, timeout, connection error, or missing API key), OmniChat seamlessly skips to the next candidate in milliseconds and places rate-limited (`429`) models into an automatic cooldown window. |
+| **Multi-Provider Arena Mode** | Run 2–4 selected models side-by-side concurrently on the same prompt and compare output quality, latency (`ms`), and streaming speed (`tok/s`). |
+| **Multimodal Attachments** | Drag-and-drop, paste, or upload images (`PNG/JPEG/WEBP/GIF`) and code/text files directly into Gemini, Claude, and OpenAI-compatible models. |
+| **Three Routing Modes & Parameters** | Choose `Priority Order (Auto Fallback)`, `Free Models First`, or pin a specific model, with configurable per-model and per-chat `temperature`, `max_tokens`, and `top_p`. |
+| **Chat Search, Edit & Regenerate** | Search across titles and message history, edit any user prompt in-place to re-run, or regenerate assistant replies with one click. |
+| **OpenAI-Compatible Local Proxy (`/v1`)** | Point VS Code, Cursor, Continue, or any OpenAI SDK client to `http://localhost:8000/v1` to leverage OmniChat's fallback router externally. |
+| **One-Click Health Probes & Telemetry** | Run live `"Reply with OK only"` latency checks, track average response times, token totals, and inspect skipped fallback models under assistant replies. |
 | **Drag-and-Drop & Arrow Ranking** | Reorder models by dragging handles or clicking `▲` / `▼` priority controls, with atomic SQLite persistence. |
-| **Unified Multi-Provider Adapters** | Dedicated async SSE adapters for Google Gemini (`:streamGenerateContent`), Anthropic Claude (`Messages SSE`), and all OpenAI-compatible endpoints. |
 | **Zero-Build Frontend** | No Node.js, Webpack, or Vite required. Runs directly with Tailwind CSS CDN, Marked.js, Highlight.js, and modular Vanilla ES6+ JavaScript. |
-| **SQLite WAL Persistence & Export** | Stores models (with masked API key responses), chats, messages, and system prompts in local SQLite WAL mode, with one-click Markdown and JSON chat exports. |
+| **SQLite WAL Persistence & Export** | Stores models (with masked API key responses), chats, messages, attachments, and system prompts in local SQLite WAL mode, with Markdown/JSON exports. |
 
 ---
 

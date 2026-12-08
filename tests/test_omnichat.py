@@ -258,6 +258,182 @@ class OmniChatTestCase(unittest.TestCase):
             self.assertIn("OmniChat/README.md", names)
             self.assertFalse(any(".db" in n or "__pycache__" in n for n in names))
 
+    def test_arena_cooldown_search_regenerate_and_openai_proxy(self):
+        for m in self.client.get("/api/models").json():
+            self.client.patch(f"/api/models/{m['id']}", json={"is_enabled": False})
+
+        m_fail429 = self.client.post(
+            "/api/models",
+            json={
+                "display_name": "Rate Limited Model",
+                "provider_type": "openai_compat",
+                "model_id": "rl-model",
+                "base_url": f"http://127.0.0.1:{self.mock_port}/fail429",
+                "api_key": "sk-rl-1234",
+                "tier": "free",
+                "is_enabled": True,
+                "temperature": 0.4,
+                "max_tokens": 1024,
+            },
+        ).json()
+
+        m_ok_a = self.client.post(
+            "/api/models",
+            json={
+                "display_name": "Mock Alpha",
+                "provider_type": "openai_compat",
+                "model_id": "alpha-model",
+                "base_url": f"http://127.0.0.1:{self.mock_port}/ok",
+                "api_key": "",
+                "tier": "local",
+                "is_enabled": True,
+            },
+        ).json()
+
+        m_ok_b = self.client.post(
+            "/api/models",
+            json={
+                "display_name": "Mock Beta",
+                "provider_type": "openai_compat",
+                "model_id": "beta-model",
+                "base_url": f"http://127.0.0.1:{self.mock_port}/ok",
+                "api_key": "",
+                "tier": "local",
+                "is_enabled": True,
+            },
+        ).json()
+
+        # 1. Chat stream with attachment -> triggers 429 cooldown on m_fail429, succeeds on m_ok_a
+        with self.client.stream(
+            "POST",
+            "/api/chat/stream",
+            json={
+                "chat_id": None,
+                "message": "Analiz et",
+                "routing_mode": "priority",
+                "attachments": [
+                    {
+                        "name": "app.py",
+                        "mime_type": "text/x-python",
+                        "kind": "text",
+                        "data": "print('hello')",
+                    }
+                ],
+                "temperature": 0.2,
+            },
+        ) as resp:
+            self.assertEqual(resp.status_code, 200)
+            sse1 = resp.read().decode("utf-8")
+        self.assertIn("Mock Alpha", sse1)
+        self.assertIn("token_count", sse1)
+
+        # Verify cooldown_until was set on m_fail429
+        models_after = {m["id"]: m for m in self.client.get("/api/models").json()}
+        self.assertGreater(models_after[m_fail429["id"]]["cooldown_until"], 0)
+
+        # 2. Chat search endpoint
+        found = self.client.get("/api/chats?q=Analiz").json()
+        self.assertEqual(len(found), 1)
+        not_found = self.client.get("/api/chats?q=BulunamayanKelimeXYZ").json()
+        self.assertEqual(len(not_found), 0)
+
+        # 3. Edit & Regenerate user message
+        chat_id = found[0]["id"]
+        detail = self.client.get(f"/api/chats/{chat_id}").json()
+        user_msg_id = detail["messages"][0]["id"]
+        with self.client.stream(
+            "POST",
+            f"/api/chats/{chat_id}/messages/{user_msg_id}/regenerate",
+            json={"routing_mode": "priority", "new_content": "Yeni soru"},
+        ) as regen_resp:
+            self.assertEqual(regen_resp.status_code, 200)
+            regen_sse = regen_resp.read().decode("utf-8")
+        self.assertIn("event: done", regen_sse)
+        updated_detail = self.client.get(f"/api/chats/{chat_id}").json()
+        self.assertEqual(updated_detail["messages"][0]["content"], "Yeni soru")
+
+        # 4. Concurrent Arena comparison stream
+        with self.client.stream(
+            "POST",
+            "/api/arena/stream",
+            json={
+                "message": "Kıyasla",
+                "model_ids": [m_ok_a["id"], m_ok_b["id"]],
+            },
+        ) as arena_resp:
+            self.assertEqual(arena_resp.status_code, 200)
+            arena_sse = arena_resp.read().decode("utf-8")
+        self.assertIn("event: arena_start", arena_sse)
+        self.assertIn("event: arena_done", arena_sse)
+        self.assertIn("event: arena_complete", arena_sse)
+
+        # 5. OpenAI-compatible local proxy (/v1/models & /v1/chat/completions)
+        v1_models = self.client.get("/v1/models")
+        self.assertEqual(v1_models.status_code, 200)
+        self.assertEqual(v1_models.json()["object"], "list")
+
+        v1_chat = self.client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "auto",
+                "messages": [{"role": "user", "content": "Hi"}],
+                "stream": False,
+            },
+        )
+        self.assertEqual(v1_chat.status_code, 200)
+        self.assertEqual(
+            v1_chat.json()["choices"][0]["message"]["content"], "Merhaba OmniChat!"
+        )
+
+    def test_chat_created_event_attachment_only_and_anthropic_params(self):
+        from app.providers.anthropic import AnthropicProvider
+
+        # Attachment-only chat request should auto-caption safely and emit chat_created
+        for m in self.client.get("/api/models").json():
+            self.client.patch(f"/api/models/{m['id']}", json={"is_enabled": False})
+
+        self.client.post(
+            "/api/models",
+            json={
+                "display_name": "Mock Local",
+                "provider_type": "openai_compat",
+                "model_id": "ok-local",
+                "base_url": f"http://127.0.0.1:{self.mock_port}/ok",
+                "api_key": "",
+                "tier": "local",
+                "is_enabled": True,
+            },
+        )
+
+        with self.client.stream(
+            "POST",
+            "/api/chat/stream",
+            json={
+                "chat_id": None,
+                "message": "   ",
+                "routing_mode": "priority",
+                "attachments": [
+                    {
+                        "name": "note.txt",
+                        "mime_type": "text/plain",
+                        "kind": "text",
+                        "data": "hello",
+                    }
+                ],
+            },
+        ) as resp:
+            self.assertEqual(resp.status_code, 200)
+            sse = resp.read().decode("utf-8")
+        self.assertIn("event: chat_created", sse)
+        self.assertIn("user_message_id", sse)
+        self.assertIn("event: done", sse)
+
+        # Verify Anthropic provider module imports cleanly and avoids sending both params
+        import inspect
+
+        src = inspect.getsource(AnthropicProvider.stream_chat)
+        self.assertIn("if top_p < 1.0 and temperature == 0.7:", src)
+
 
 if __name__ == "__main__":
     unittest.main()

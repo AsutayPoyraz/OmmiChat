@@ -1,9 +1,9 @@
-"""OmniChat FastAPI application, REST API endpoints, and static file server."""
+"""OmniChat FastAPI application, REST API endpoints, Arena SSE, OpenAI v1 local proxy, and static server."""
 
 from contextlib import asynccontextmanager
 import io
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 import zipfile
 
 from fastapi import FastAPI, HTTPException, Query
@@ -41,14 +41,23 @@ from app.database import (
 )
 from app.presets import PROVIDER_PRESETS
 from app.providers import ProviderError, get_provider
-from app.router_engine import stream_chat_with_fallback
+from app.router_engine import (
+    run_openai_proxy_completion,
+    stream_arena_comparison,
+    stream_chat_with_fallback,
+    stream_openai_proxy_completion,
+    stream_regenerate_chat,
+)
 from app.schemas import (
+    ArenaStreamRequest,
     ChatDetailOut,
     ChatStreamRequest,
     ChatSummaryOut,
     ModelCreate,
     ModelOut,
     ModelUpdate,
+    OpenAIChatCompletionRequest,
+    RegenerateRequest,
     ReorderRequest,
     SystemPromptUpdate,
     TestResponse,
@@ -66,7 +75,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="OmniChat — Universal AI Router",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -152,8 +161,8 @@ async def api_test_model(model_id: int):
 
 
 @app.get("/api/chats", response_model=list[ChatSummaryOut])
-async def api_list_chats():
-    return list_chats()
+async def api_list_chats(q: Optional[str] = Query(default=None)):
+    return list_chats(query=q)
 
 
 @app.get("/api/chats/{chat_id}", response_model=ChatDetailOut)
@@ -206,8 +215,16 @@ async def api_export_chat(
     for msg in chat["messages"]:
         role_label = "Kullanıcı" if msg["role"] == "user" else f"Asistan ({msg['model_used'] or 'OmniChat'})"
         lines.append(f"## {role_label}")
-        if msg["role"] == "assistant" and msg["latency_ms"]:
-            lines.append(f"*Gecikme: {msg['latency_ms']} ms*")
+        if msg["role"] == "assistant" and (msg["latency_ms"] or msg.get("token_count")):
+            meta_parts = []
+            if msg["latency_ms"]:
+                meta_parts.append(f"Gecikme: {msg['latency_ms']} ms")
+            if msg.get("token_count"):
+                meta_parts.append(f"~{msg['token_count']} token")
+            lines.append(f"*{' · '.join(meta_parts)}*")
+        if msg.get("attachments"):
+            att_names = ", ".join(att.get("name", "dosya") for att in msg["attachments"])
+            lines.append(f"*Ekler: {att_names}*")
         lines.append("")
         lines.append(msg["content"])
         lines.append("")
@@ -224,12 +241,19 @@ async def api_export_chat(
 
 @app.post("/api/chat/stream")
 async def api_chat_stream(payload: ChatStreamRequest):
+    gen_params = {
+        "temperature": payload.temperature,
+        "max_tokens": payload.max_tokens,
+        "top_p": payload.top_p,
+    }
     generator = stream_chat_with_fallback(
         chat_id=payload.chat_id,
         user_message=payload.message,
         routing_mode=payload.routing_mode,
         pinned_model_id=payload.pinned_model_id,
         system_prompt=payload.system_prompt,
+        attachments=[att.model_dump() for att in payload.attachments],
+        gen_params=gen_params,
     )
     return StreamingResponse(
         generator,
@@ -240,6 +264,117 @@ async def api_chat_stream(payload: ChatStreamRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.post("/api/chats/{chat_id}/messages/{message_id}/regenerate")
+async def api_regenerate_message(
+    chat_id: int, message_id: int, payload: RegenerateRequest
+):
+    gen_params = {
+        "temperature": payload.temperature,
+        "max_tokens": payload.max_tokens,
+        "top_p": payload.top_p,
+    }
+    generator = stream_regenerate_chat(
+        chat_id=chat_id,
+        message_id=message_id,
+        routing_mode=payload.routing_mode,
+        pinned_model_id=payload.pinned_model_id,
+        system_prompt=payload.system_prompt,
+        new_content=payload.new_content,
+        gen_params=gen_params,
+    )
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/arena/stream")
+async def api_arena_stream(payload: ArenaStreamRequest):
+    gen_params = {
+        "temperature": payload.temperature,
+        "max_tokens": payload.max_tokens,
+        "top_p": payload.top_p,
+    }
+    generator = stream_arena_comparison(
+        user_message=payload.message,
+        model_ids=payload.model_ids,
+        system_prompt=payload.system_prompt,
+        attachments=[att.model_dump() for att in payload.attachments],
+        gen_params=gen_params,
+    )
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# =========================================================================
+# OpenAI-Compatible Local Proxy Endpoints (/v1/models, /v1/chat/completions)
+# =========================================================================
+
+
+@app.get("/v1/models")
+async def openai_list_models():
+    models = list_models(mask_keys=True)
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": m["model_id"],
+                "object": "model",
+                "owned_by": m["provider_type"],
+                "display_name": m["display_name"],
+                "tier": m["tier"],
+                "is_enabled": m["is_enabled"],
+            }
+            for m in models
+        ],
+    }
+
+
+@app.post("/v1/chat/completions")
+async def openai_chat_completions(payload: OpenAIChatCompletionRequest):
+    gen_params = {
+        "temperature": payload.temperature,
+        "max_tokens": payload.max_tokens,
+        "top_p": payload.top_p,
+    }
+    raw_messages = [m.model_dump() for m in payload.messages]
+
+    if payload.stream:
+        generator = stream_openai_proxy_completion(
+            model_arg=payload.model,
+            raw_messages=raw_messages,
+            gen_params=gen_params,
+        )
+        return StreamingResponse(
+            generator,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    status_code, body = await run_openai_proxy_completion(
+        model_arg=payload.model,
+        raw_messages=raw_messages,
+        gen_params=gen_params,
+    )
+    return JSONResponse(status_code=status_code, content=body)
 
 
 @app.get("/omnichat.zip", include_in_schema=False)
@@ -262,7 +397,11 @@ async def download_project_zip() -> Response:
             for path in sorted(dir_path.rglob("*")):
                 if not path.is_file():
                     continue
-                if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo", ".db"):
+                if (
+                    "__pycache__" in path.parts
+                    or path.suffix in (".pyc", ".pyo", ".db", ".db-wal", ".db-shm")
+                    or path.name == ".DS_Store"
+                ):
                     continue
                 rel_arc = path.relative_to(BASE_DIR).as_posix()
                 zf.write(path, arcname=f"OmniChat/{rel_arc}")

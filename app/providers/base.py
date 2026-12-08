@@ -1,4 +1,4 @@
-"""Abstract base provider interface and shared error/probe helpers."""
+"""Abstract base provider interface and shared error/probe/parameter helpers."""
 
 from abc import ABC, abstractmethod
 import json
@@ -35,6 +35,23 @@ def require_api_key(model: dict[str, Any]) -> str:
     return key
 
 
+def resolve_gen_params(
+    model: dict[str, Any], overrides: Optional[dict[str, Any]] = None
+) -> tuple[float, int, float]:
+    """Resolve effective (temperature, max_tokens, top_p) from model defaults + per-request overrides."""
+    ov = overrides or {}
+    temp = ov.get("temperature")
+    if temp is None:
+        temp = model.get("temperature", 0.7)
+    max_tok = ov.get("max_tokens")
+    if max_tok is None:
+        max_tok = model.get("max_tokens", 4096)
+    top_p = ov.get("top_p")
+    if top_p is None:
+        top_p = model.get("top_p", 1.0)
+    return float(temp), int(max_tok), float(top_p)
+
+
 def extract_error_detail(raw_body: bytes, status_code: int) -> str:
     """Extract concise human-readable error message from upstream JSON/text."""
     text = raw_body.decode("utf-8", errors="replace").strip()
@@ -66,8 +83,9 @@ class BaseProvider(ABC):
         self,
         client: httpx.AsyncClient,
         model: dict[str, Any],
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         system_prompt: str,
+        gen_params: Optional[dict[str, Any]] = None,
     ) -> AsyncIterator[str]:
         """Yield text token chunks from the upstream provider."""
         raise NotImplementedError

@@ -1,10 +1,10 @@
-"""Pydantic v2 schemas, API key masking, and URL validation for OmniChat."""
+"""Pydantic v2 schemas, API key masking, attachment validation, and URL validation for OmniChat."""
 
 import ipaddress
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 ProviderType = Literal["gemini", "anthropic", "openai_compat"]
@@ -16,6 +16,13 @@ _BLOCKED_METADATA_HOSTS = {
     "metadata",
     "169.254.169.254",
     "100.100.100.200",
+}
+
+ALLOWED_IMAGE_MIMES = {
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
 }
 
 
@@ -56,6 +63,34 @@ def validate_provider_base_url(value: str) -> str:
     return cleaned
 
 
+class AttachmentIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    mime_type: str = Field(..., min_length=3, max_length=120)
+    kind: Literal["image", "text"]
+    data: str = Field(..., min_length=1, max_length=7_000_000)
+
+    @field_validator("mime_type")
+    @classmethod
+    def check_mime(cls, v: str, info) -> str:
+        cleaned = v.strip().lower()
+        return cleaned
+
+    @field_validator("data")
+    @classmethod
+    def check_payload(cls, v: str, info) -> str:
+        kind = info.data.get("kind")
+        if kind == "image":
+            mime = (info.data.get("mime_type") or "").lower()
+            if mime not in ALLOWED_IMAGE_MIMES:
+                raise ValueError("Desteklenmeyen görsel formatı (PNG, JPEG, WEBP, GIF).")
+            if len(v) > 6_800_000:
+                raise ValueError("Görsel eki 5 MB sınırını aşıyor.")
+        else:
+            if len(v) > 260_000:
+                raise ValueError("Metin/kod dosyası 250 KB sınırını aşıyor.")
+        return v
+
+
 class ModelCreate(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=120)
     provider_type: ProviderType
@@ -64,6 +99,9 @@ class ModelCreate(BaseModel):
     api_key: str = Field(default="", max_length=500)
     tier: TierType = "free"
     is_enabled: bool = True
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=4096, ge=64, le=128000)
+    top_p: float = Field(default=1.0, ge=0.0, le=1.0)
 
     @field_validator("display_name", "model_id")
     @classmethod
@@ -92,6 +130,10 @@ class ModelUpdate(BaseModel):
     api_key: Optional[str] = Field(default=None, max_length=500)
     tier: Optional[TierType] = None
     is_enabled: Optional[bool] = None
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: Optional[int] = Field(default=None, ge=64, le=128000)
+    top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    clear_cooldown: Optional[bool] = None
 
     @field_validator("display_name", "model_id")
     @classmethod
@@ -132,6 +174,11 @@ class ModelOut(BaseModel):
     avg_latency_ms: int
     success_count: int
     fail_count: int
+    temperature: float = 0.7
+    max_tokens: int = 4096
+    top_p: float = 1.0
+    cooldown_until: float = 0.0
+    total_tokens: int = 0
 
 
 class ReorderRequest(BaseModel):
@@ -146,18 +193,52 @@ class TestResponse(BaseModel):
 
 class ChatStreamRequest(BaseModel):
     chat_id: Optional[int] = None
-    message: str = Field(..., min_length=1, max_length=32000)
+    message: str = Field(default="", max_length=32000)
     routing_mode: RoutingMode = "priority"
     pinned_model_id: Optional[int] = None
     system_prompt: Optional[str] = Field(default=None, max_length=8000)
+    attachments: list[AttachmentIn] = Field(default_factory=list, max_length=4)
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: Optional[int] = Field(default=None, ge=64, le=128000)
+    top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
-    @field_validator("message")
-    @classmethod
-    def strip_message(cls, v: str) -> str:
-        cleaned = v.strip()
-        if not cleaned:
-            raise ValueError("Mesaj boş olamaz.")
-        return cleaned
+    @model_validator(mode="after")
+    def ensure_message_or_attachment(self):
+        self.message = self.message.strip()
+        if not self.message:
+            if not self.attachments:
+                raise ValueError("Mesaj veya dosya eki boş olamaz.")
+            self.message = "Eklenen dosyaları incele."
+        return self
+
+
+class RegenerateRequest(BaseModel):
+    routing_mode: RoutingMode = "priority"
+    pinned_model_id: Optional[int] = None
+    system_prompt: Optional[str] = Field(default=None, max_length=8000)
+    new_content: Optional[str] = Field(default=None, max_length=32000)
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: Optional[int] = Field(default=None, ge=64, le=128000)
+    top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class ArenaStreamRequest(BaseModel):
+    message: str = Field(default="", max_length=32000)
+    model_ids: list[int] = Field(..., min_length=2, max_length=4)
+    system_prompt: Optional[str] = Field(default=None, max_length=8000)
+    attachments: list[AttachmentIn] = Field(default_factory=list, max_length=4)
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: Optional[int] = Field(default=None, ge=64, le=128000)
+    top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def ensure_message_or_attachment(self):
+        self.message = self.message.strip()
+        if not self.message:
+            if not self.attachments:
+                raise ValueError("Mesaj veya dosya eki boş olamaz.")
+            self.message = "Eklenen dosyaları incele."
+        return self
 
 
 class ChatSummaryOut(BaseModel):
@@ -183,6 +264,8 @@ class MessageOut(BaseModel):
     model_used: str
     latency_ms: int
     fallback_logs: list[FallbackLogItem]
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
+    token_count: int = 0
     created_at: float
 
 
@@ -196,3 +279,17 @@ class ChatDetailOut(BaseModel):
 
 class SystemPromptUpdate(BaseModel):
     system_prompt: str = Field(..., min_length=1, max_length=8000)
+
+
+class OpenAIMessageIn(BaseModel):
+    role: str
+    content: Any
+
+
+class OpenAIChatCompletionRequest(BaseModel):
+    model: str = "priority"
+    messages: list[OpenAIMessageIn] = Field(..., min_length=1)
+    stream: bool = False
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: Optional[int] = Field(default=None, ge=1, le=128000)
+    top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)
