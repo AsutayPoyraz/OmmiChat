@@ -71,7 +71,7 @@ class AttachmentIn(BaseModel):
 
     @field_validator("mime_type")
     @classmethod
-    def check_mime(cls, v: str, info) -> str:
+    def check_mime(cls, v: str) -> str:
         cleaned = v.strip().lower()
         return cleaned
 
@@ -102,6 +102,8 @@ class ModelCreate(BaseModel):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=4096, ge=64, le=128000)
     top_p: float = Field(default=1.0, ge=0.0, le=1.0)
+    input_cost_per_million: float = Field(default=0.0, ge=0.0, le=100000.0)
+    output_cost_per_million: float = Field(default=0.0, ge=0.0, le=100000.0)
 
     @field_validator("display_name", "model_id")
     @classmethod
@@ -133,6 +135,8 @@ class ModelUpdate(BaseModel):
     temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
     max_tokens: Optional[int] = Field(default=None, ge=64, le=128000)
     top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    input_cost_per_million: Optional[float] = Field(default=None, ge=0.0, le=100000.0)
+    output_cost_per_million: Optional[float] = Field(default=None, ge=0.0, le=100000.0)
     clear_cooldown: Optional[bool] = None
 
     @field_validator("display_name", "model_id")
@@ -177,6 +181,10 @@ class ModelOut(BaseModel):
     temperature: float = 0.7
     max_tokens: int = 4096
     top_p: float = 1.0
+    input_cost_per_million: float = 0.0
+    output_cost_per_million: float = 0.0
+    total_prompt_tokens: int = 0
+    total_estimated_cost_usd: float = 0.0
     cooldown_until: float = 0.0
     total_tokens: int = 0
 
@@ -247,6 +255,7 @@ class ChatSummaryOut(BaseModel):
     system_prompt: str
     created_at: float
     message_count: int = 0
+    folder: str = ""
 
 
 class FallbackLogItem(BaseModel):
@@ -266,6 +275,8 @@ class MessageOut(BaseModel):
     fallback_logs: list[FallbackLogItem]
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     token_count: int = 0
+    prompt_token_count: int = 0
+    estimated_cost_usd: float = 0.0
     created_at: float
 
 
@@ -274,11 +285,56 @@ class ChatDetailOut(BaseModel):
     title: str
     system_prompt: str
     created_at: float
+    folder: str = ""
     messages: list[MessageOut]
 
 
 class SystemPromptUpdate(BaseModel):
     system_prompt: str = Field(..., min_length=1, max_length=8000)
+
+
+class ChatFolderUpdate(BaseModel):
+    folder: str = Field(default="", max_length=80)
+
+    @field_validator("folder")
+    @classmethod
+    def strip_folder(cls, value: str) -> str:
+        return value.strip()
+
+
+class PromptTemplateCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    content: str = Field(..., min_length=1, max_length=8000)
+
+    @field_validator("name", "content")
+    @classmethod
+    def strip_template_fields(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Bu alan boş bırakılamaz.")
+        return cleaned
+
+
+class PromptTemplateOut(BaseModel):
+    id: int
+    name: str
+    content: str
+    created_at: float
+
+
+class ModelCostOut(BaseModel):
+    id: int
+    display_name: str
+    prompt_tokens: int
+    completion_tokens: int
+    estimated_cost_usd: float
+
+
+class UsageSummaryOut(BaseModel):
+    prompt_tokens: int
+    completion_tokens: int
+    estimated_cost_usd: float
+    models: list[ModelCostOut]
 
 
 class OpenAIMessageIn(BaseModel):

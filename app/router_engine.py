@@ -30,6 +30,30 @@ def estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
+def estimate_prompt_tokens(
+    system_prompt: str, messages: list[dict[str, Any]]
+) -> int:
+    parts = [system_prompt]
+    for message in messages:
+        parts.append(str(message.get("content") or ""))
+        for attachment in message.get("attachments") or []:
+            if attachment.get("kind") == "text":
+                parts.append(str(attachment.get("data") or ""))
+            elif attachment.get("kind") == "image":
+                parts.append(str(attachment.get("name") or "image"))
+    return estimate_tokens("\n".join(parts))
+
+
+def estimate_cost_usd(
+    model: dict[str, Any], prompt_tokens: int, completion_tokens: int
+) -> float:
+    prompt_rate = float(model.get("input_cost_per_million") or 0.0)
+    completion_rate = float(model.get("output_cost_per_million") or 0.0)
+    return (
+        prompt_tokens * prompt_rate + completion_tokens * completion_rate
+    ) / 1_000_000
+
+
 def select_candidates(
     models: list[dict[str, Any]],
     routing_mode: str,
@@ -140,6 +164,7 @@ async def _stream_candidates_loop(
         return
 
     timeout = httpx.Timeout(connect=8.0, read=60.0, write=15.0, pool=8.0)
+    prompt_token_count = estimate_prompt_tokens(active_system_prompt, history)
 
     async with httpx.AsyncClient(timeout=timeout) as client:
         for candidate in candidates:
@@ -185,11 +210,15 @@ async def _stream_candidates_loop(
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 full_content = "".join(collected_chunks)
                 token_count = estimate_tokens(full_content)
+                estimated_cost = estimate_cost_usd(
+                    candidate, prompt_token_count, token_count
+                )
                 record_model_telemetry(
                     model_pk,
                     success=True,
                     latency_ms=latency_ms,
                     tokens=token_count,
+                    prompt_tokens=prompt_token_count,
                     db_path=db_path,
                 )
                 saved_msg = add_message(
@@ -200,6 +229,8 @@ async def _stream_candidates_loop(
                     latency_ms=latency_ms,
                     fallback_logs=fallback_logs,
                     token_count=token_count,
+                    prompt_token_count=prompt_token_count,
+                    estimated_cost_usd=estimated_cost,
                     db_path=db_path,
                 )
                 yield format_sse(
@@ -210,6 +241,7 @@ async def _stream_candidates_loop(
                         "model_used": display_name,
                         "latency_ms": latency_ms,
                         "token_count": token_count,
+                        "estimated_cost_usd": estimated_cost,
                         "fallback_logs": fallback_logs,
                     },
                 )
@@ -227,6 +259,12 @@ async def _stream_candidates_loop(
                         latency_ms=latency_ms,
                         fallback_logs=fallback_logs,
                         token_count=estimate_tokens(partial),
+                        prompt_token_count=prompt_token_count,
+                        estimated_cost_usd=estimate_cost_usd(
+                            candidate,
+                            prompt_token_count,
+                            estimate_tokens(partial),
+                        ),
                         db_path=db_path,
                     )
                 raise
@@ -234,7 +272,12 @@ async def _stream_candidates_loop(
             except ProviderError as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected_chunks)),
+                    prompt_tokens=prompt_token_count if first_token_sent else 0,
+                    db_path=db_path,
                 )
                 if exc.status_code == 429:
                     set_model_cooldown(model_pk, seconds=60, db_path=db_path)
@@ -250,6 +293,12 @@ async def _stream_candidates_loop(
                             latency_ms=latency_ms,
                             fallback_logs=fallback_logs,
                             token_count=estimate_tokens(partial),
+                            prompt_token_count=prompt_token_count,
+                            estimated_cost_usd=estimate_cost_usd(
+                                candidate,
+                                prompt_token_count,
+                                estimate_tokens(partial),
+                            ),
                             db_path=db_path,
                         )
                     yield format_sse(
@@ -275,7 +324,14 @@ async def _stream_candidates_loop(
             except httpx.TimeoutException:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected_chunks))
+                    if first_token_sent
+                    else 0,
+                    prompt_tokens=prompt_token_count if first_token_sent else 0,
+                    db_path=db_path,
                 )
                 if first_token_sent:
                     yield format_sse(
@@ -300,7 +356,14 @@ async def _stream_candidates_loop(
             except httpx.RequestError as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected_chunks))
+                    if first_token_sent
+                    else 0,
+                    prompt_tokens=prompt_token_count if first_token_sent else 0,
+                    db_path=db_path,
                 )
                 if first_token_sent:
                     yield format_sse(
@@ -325,7 +388,14 @@ async def _stream_candidates_loop(
             except Exception as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected_chunks))
+                    if first_token_sent
+                    else 0,
+                    prompt_tokens=prompt_token_count if first_token_sent else 0,
+                    db_path=db_path,
                 )
                 if first_token_sent:
                     yield format_sse(
@@ -521,6 +591,7 @@ async def stream_arena_comparison(
             "attachments": attachments or [],
         }
     ]
+    prompt_token_count = estimate_prompt_tokens(active_sys, history)
 
     yield format_sse(
         "arena_start",
@@ -577,11 +648,15 @@ async def stream_arena_comparison(
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 full_text = "".join(collected)
                 tokens = estimate_tokens(full_text)
+                estimated_cost = estimate_cost_usd(
+                    model, prompt_token_count, tokens
+                )
                 record_model_telemetry(
                     model_pk,
                     success=True,
                     latency_ms=latency_ms,
                     tokens=tokens,
+                    prompt_tokens=prompt_token_count,
                     db_path=db_path,
                 )
                 await queue.put(
@@ -592,13 +667,19 @@ async def stream_arena_comparison(
                             "display_name": display_name,
                             "latency_ms": latency_ms,
                             "token_count": tokens,
+                            "estimated_cost_usd": estimated_cost,
                         },
                     )
                 )
             except ProviderError as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected)) if collected else 0,
+                    prompt_tokens=prompt_token_count if collected else 0,
+                    db_path=db_path,
                 )
                 if exc.status_code == 429:
                     set_model_cooldown(model_pk, seconds=60, db_path=db_path)
@@ -617,7 +698,12 @@ async def stream_arena_comparison(
             except httpx.TimeoutException:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected)) if collected else 0,
+                    prompt_tokens=prompt_token_count if collected else 0,
+                    db_path=db_path,
                 )
                 await queue.put(
                     format_sse(
@@ -634,7 +720,12 @@ async def stream_arena_comparison(
             except Exception as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected)) if collected else 0,
+                    prompt_tokens=prompt_token_count if collected else 0,
+                    db_path=db_path,
                 )
                 await queue.put(
                     format_sse(
@@ -756,6 +847,7 @@ async def stream_openai_proxy_completion(
 ) -> AsyncIterator[str]:
     """Stream OpenAI-compatible SSE chunks for /v1/chat/completions."""
     system_prompt, history = _parse_openai_messages(raw_messages)
+    prompt_tokens = estimate_prompt_tokens(system_prompt, history)
     candidates, _ = _resolve_proxy_candidates(model_arg, db_path=db_path)
     completion_id = f"chatcmpl-{uuid.uuid4().hex[:18]}"
     created = int(time.time())
@@ -809,7 +901,12 @@ async def stream_openai_proxy_completion(
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 tokens = estimate_tokens("".join(collected))
                 record_model_telemetry(
-                    model_pk, success=True, latency_ms=latency_ms, tokens=tokens, db_path=db_path
+                    model_pk,
+                    success=True,
+                    latency_ms=latency_ms,
+                    tokens=tokens,
+                    prompt_tokens=prompt_tokens,
+                    db_path=db_path,
                 )
                 stop_frame = {
                     "id": completion_id,
@@ -824,7 +921,12 @@ async def stream_openai_proxy_completion(
             except Exception as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected)) if collected else 0,
+                    prompt_tokens=prompt_tokens if collected else 0,
+                    db_path=db_path,
                 )
                 if isinstance(exc, ProviderError) and exc.status_code == 429:
                     set_model_cooldown(model_pk, seconds=60, db_path=db_path)
@@ -847,6 +949,7 @@ async def run_openai_proxy_completion(
 ) -> tuple[int, dict[str, Any]]:
     """Run non-streaming OpenAI-compatible /v1/chat/completions."""
     system_prompt, history = _parse_openai_messages(raw_messages)
+    prompt_tokens = estimate_prompt_tokens(system_prompt, history)
     candidates, _ = _resolve_proxy_candidates(model_arg, db_path=db_path)
     if not candidates:
         return 503, {"error": {"message": "No available OmniChat models configured.", "type": "server_error"}}
@@ -876,14 +979,15 @@ async def run_openai_proxy_completion(
                 full_text = "".join(collected)
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 completion_tokens = estimate_tokens(full_text)
-                prompt_tokens = estimate_tokens(
-                    system_prompt + " ".join(m["content"] for m in history)
+                estimated_cost = estimate_cost_usd(
+                    candidate, prompt_tokens, completion_tokens
                 )
                 record_model_telemetry(
                     model_pk,
                     success=True,
                     latency_ms=latency_ms,
                     tokens=completion_tokens,
+                    prompt_tokens=prompt_tokens,
                     db_path=db_path,
                 )
                 return 200, {
@@ -902,12 +1006,18 @@ async def run_openai_proxy_completion(
                         "prompt_tokens": prompt_tokens,
                         "completion_tokens": completion_tokens,
                         "total_tokens": prompt_tokens + completion_tokens,
+                        "estimated_cost_usd": estimated_cost,
                     },
                 }
             except Exception as exc:
                 latency_ms = max(1, int((time.perf_counter() - started) * 1000))
                 record_model_telemetry(
-                    model_pk, success=False, latency_ms=latency_ms, db_path=db_path
+                    model_pk,
+                    success=False,
+                    latency_ms=latency_ms,
+                    tokens=estimate_tokens("".join(collected)) if collected else 0,
+                    prompt_tokens=prompt_tokens if collected else 0,
+                    db_path=db_path,
                 )
                 if isinstance(exc, ProviderError) and exc.status_code == 429:
                     set_model_cooldown(model_pk, seconds=60, db_path=db_path)

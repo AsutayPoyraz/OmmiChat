@@ -13,6 +13,7 @@ const state = {
   models: [],
   presets: [],
   chats: [],
+  promptTemplates: [],
   activeChatId: null,
   activeMessages: [],
   workspaceMode: 'chat', // 'chat' | 'arena'
@@ -31,6 +32,18 @@ const state = {
 };
 
 const dom = {
+  appShell: document.getElementById('appShell'),
+  backupBtn: document.getElementById('backupBtn'),
+  restoreBtn: document.getElementById('restoreBtn'),
+  restoreFileInput: document.getElementById('restoreFileInput'),
+  promptTemplateSelect: document.getElementById('promptTemplateSelect'),
+  savePromptTemplateBtn: document.getElementById('savePromptTemplateBtn'),
+  deletePromptTemplateBtn: document.getElementById('deletePromptTemplateBtn'),
+  usageBtn: document.getElementById('usageBtn'),
+  usageModal: document.getElementById('usageModal'),
+  closeUsageBtn: document.getElementById('closeUsageBtn'),
+  usageSummary: document.getElementById('usageSummary'),
+  usageModelList: document.getElementById('usageModelList'),
   sidebar: document.getElementById('sidebar'),
   sidebarBackdrop: document.getElementById('sidebarBackdrop'),
   toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
@@ -235,14 +248,16 @@ function activeGenParamOverrides() {
 async function loadInitialData() {
   dom.proxyUrlText.textContent = `${window.location.origin}/v1`;
   try {
-    const [models, presets, chats] = await Promise.all([
+    const [models, presets, chats, promptTemplates] = await Promise.all([
       apiRequest('/api/models'),
       apiRequest('/api/presets'),
       apiRequest('/api/chats'),
+      apiRequest('/api/prompts'),
     ]);
     state.models = models;
     state.presets = presets;
     state.chats = chats;
+    state.promptTemplates = promptTemplates;
 
     if (state.arenaSelectedModelIds.length === 0) {
       const enabledIds = models.filter((m) => m.is_enabled).slice(0, 2).map((m) => m.id);
@@ -257,6 +272,7 @@ async function loadInitialData() {
     renderPresetsGrid();
     renderModelsModalList();
     renderArenaModelPicker();
+    renderPromptTemplates();
   } catch (err) {
     showToast(`Veriler yüklenemedi: ${err.message}`);
   }
@@ -277,6 +293,42 @@ async function refreshChats() {
   const url = q ? `/api/chats?q=${encodeURIComponent(q)}` : '/api/chats';
   state.chats = await apiRequest(url);
   renderChatSidebar();
+}
+
+function renderPromptTemplates() {
+  dom.promptTemplateSelect.replaceChildren(
+    new Option('Prompt şablonu seç...', ''),
+  );
+  for (const template of state.promptTemplates) {
+    dom.promptTemplateSelect.add(
+      new Option(template.name, String(template.id)),
+    );
+  }
+}
+
+async function loadPromptTemplates() {
+  state.promptTemplates = await apiRequest('/api/prompts');
+  renderPromptTemplates();
+}
+
+async function showUsage() {
+  dom.usageModal.classList.remove('hidden');
+  dom.usageModal.classList.add('flex');
+  dom.usageSummary.textContent = 'Kullanım bilgileri yükleniyor...';
+  dom.usageModelList.replaceChildren();
+  try {
+    const usage = await apiRequest('/api/usage');
+    dom.usageSummary.textContent =
+      `Girdi: ~${usage.prompt_tokens} token · Çıktı: ~${usage.completion_tokens} token · Tahmini toplam: $${Number(usage.estimated_cost_usd).toFixed(6)} USD`;
+    for (const model of usage.models) {
+      const row = document.createElement('p');
+      row.className = 'rounded-lg bg-canvas px-3 py-2 text-xs text-inkMuted';
+      row.textContent = `${model.display_name}: ~${model.prompt_tokens} giriş / ~${model.completion_tokens} çıkış · $${Number(model.estimated_cost_usd).toFixed(6)} USD`;
+      dom.usageModelList.appendChild(row);
+    }
+  } catch (err) {
+    dom.usageSummary.textContent = `Kullanım yüklenemedi: ${err.message}`;
+  }
 }
 
 function setWorkspaceMode(mode) {
@@ -481,7 +533,26 @@ function renderChatSidebar() {
     return;
   }
 
+  const groupedChats = new Map();
   for (const chat of state.chats) {
+    const folder = chat.folder || '';
+    if (!groupedChats.has(folder)) groupedChats.set(folder, []);
+    groupedChats.get(folder).push(chat);
+  }
+  const orderedFolders = [...groupedChats.keys()].sort((a, b) => {
+    if (!a) return 1;
+    if (!b) return -1;
+    return a.localeCompare(b);
+  });
+
+  for (const folder of orderedFolders) {
+    if (folder) {
+      const heading = document.createElement('p');
+      heading.className = 'px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-inkMuted';
+      heading.textContent = folder;
+      dom.chatList.appendChild(heading);
+    }
+    for (const chat of groupedChats.get(folder)) {
     const isActive = state.activeChatId === chat.id;
     const row = document.createElement('div');
     row.className = `group flex items-center gap-1.5 rounded-xl px-2.5 py-2 transition-colors ${
@@ -517,11 +588,34 @@ function renderChatSidebar() {
       removeChat(chat.id);
     });
 
+    const folderBtn = document.createElement('button');
+    folderBtn.type = 'button';
+    folderBtn.className = 'p-1.5 rounded-lg hover:bg-[#36393d] text-inkMuted hover:text-inkPrimary transition-colors text-xs';
+    folderBtn.textContent = 'Klasör';
+    folderBtn.setAttribute('aria-label', `${chat.title} sohbetinin klasörünü değiştir`);
+    folderBtn.title = 'Klasör değiştir (boş bırakarak kaldır)';
+    folderBtn.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      const nextFolder = window.prompt('Klasör adı (boş bırakarak klasörden çıkarın):', chat.folder || '');
+      if (nextFolder === null) return;
+      try {
+        await apiRequest(`/api/chats/${chat.id}/folder`, {
+          method: 'PATCH',
+          body: JSON.stringify({ folder: nextFolder }),
+        });
+        await refreshChats();
+      } catch (err) {
+        showToast(`Klasör güncellenemedi: ${err.message}`);
+      }
+    });
+
     actionsWrap.appendChild(exportBtn);
+    actionsWrap.appendChild(folderBtn);
     actionsWrap.appendChild(deleteBtn);
     row.appendChild(openBtn);
     row.appendChild(actionsWrap);
     dom.chatList.appendChild(row);
+    }
   }
 }
 
@@ -635,6 +729,7 @@ function createAssistantMessageNode(msg, { streaming = false } = {}) {
     model_used: msg.model_used,
     latency_ms: msg.latency_ms,
     token_count: msg.token_count,
+    estimated_cost_usd: msg.estimated_cost_usd,
     fallback_logs: msg.fallback_logs || [],
     streaming,
   });
@@ -645,7 +740,15 @@ function createAssistantMessageNode(msg, { streaming = false } = {}) {
 function updateAssistantTelemetry(
   metaRow,
   fallbackDetails,
-  { message_id, model_used, latency_ms, token_count, fallback_logs, streaming = false }
+  {
+    message_id,
+    model_used,
+    latency_ms,
+    token_count,
+    estimated_cost_usd,
+    fallback_logs,
+    streaming = false,
+  }
 ) {
   metaRow.innerHTML = '';
   fallbackDetails.innerHTML = '';
@@ -655,7 +758,10 @@ function updateAssistantTelemetry(
     telemetryChip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface border border-borderSubtle text-xs text-inkMuted font-mono tabular-nums';
     const latencyLabel = latency_ms && latency_ms > 0 ? `${latency_ms} ms` : 'akıyor...';
     const tokLabel = token_count && token_count > 0 ? ` · ~${token_count} tok` : '';
-    telemetryChip.textContent = `⚡ ${model_used} • ${latencyLabel}${tokLabel}`;
+    const costLabel = estimated_cost_usd > 0
+      ? ` · ~$${Number(estimated_cost_usd).toFixed(6)}`
+      : '';
+    telemetryChip.textContent = `⚡ ${model_used} • ${latencyLabel}${tokLabel}${costLabel}`;
     metaRow.appendChild(telemetryChip);
   }
 
@@ -1008,6 +1114,7 @@ async function consumeChatSseEndpoint(url, requestBody, { reloadAfter = false } 
           model_used: payload.model_used || currentMeta.model_used,
           latency_ms: payload.latency_ms || 0,
           token_count: payload.token_count || 0,
+          estimated_cost_usd: payload.estimated_cost_usd || 0,
           fallback_logs: payload.fallback_logs || currentMeta.fallback_logs,
         });
         updateAssistantTelemetry(liveNodes.metaRow, liveNodes.fallbackDetails, {
@@ -1015,6 +1122,7 @@ async function consumeChatSseEndpoint(url, requestBody, { reloadAfter = false } 
           model_used: payload.model_used || currentMeta.model_used,
           latency_ms: payload.latency_ms || 0,
           token_count: payload.token_count || 0,
+          estimated_cost_usd: payload.estimated_cost_usd || 0,
           fallback_logs: payload.fallback_logs || currentMeta.fallback_logs,
           streaming: false,
         });
@@ -1046,6 +1154,7 @@ async function consumeChatSseEndpoint(url, requestBody, { reloadAfter = false } 
         if (blk.trim()) handleSseBlock(blk);
       }
     }
+    buffer += decoder.decode();
     if (buffer.trim()) {
       handleSseBlock(buffer);
     }
@@ -1388,6 +1497,7 @@ async function sendArenaPrompt(text) {
         if (blk.trim()) handleBlock(blk);
       }
     }
+    buffer += decoder.decode();
     if (buffer.trim()) handleBlock(buffer);
     await refreshModels();
   } catch (err) {
@@ -1562,7 +1672,10 @@ function renderModelsModalList() {
       ? ` · ${model.success_count} başarılı / ${model.fail_count} hata`
       : '';
     const tokStr = model.total_tokens > 0 ? ` · ~${model.total_tokens} tok` : '';
-    subMeta.textContent = `${model.provider_type} · ${model.model_id}${latencyStr}${statsStr}${tokStr}`;
+    const costStr = model.total_estimated_cost_usd > 0
+      ? ` · ~$${Number(model.total_estimated_cost_usd).toFixed(6)}`
+      : '';
+    subMeta.textContent = `${model.provider_type} · ${model.model_id}${latencyStr}${statsStr}${tokStr}${costStr}`;
 
     titleWrap.appendChild(nameRow);
     titleWrap.appendChild(subMeta);
@@ -1683,7 +1796,7 @@ function renderModelsModalList() {
 
     // Collapsible per-model parameters row
     const paramsRow = document.createElement('div');
-    paramsRow.className = 'hidden grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-borderSubtle/50 items-end';
+    paramsRow.className = 'hidden grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-borderSubtle/50 items-end';
 
     const tWrap = document.createElement('div');
     tWrap.innerHTML = `<label class="block text-[11px] text-inkMuted mb-1">Temp</label>`;
@@ -1718,6 +1831,28 @@ function renderModelsModalList() {
     pInput.className = 'w-full px-2.5 py-1 rounded-lg bg-surface border border-borderSubtle text-xs font-mono tabular-nums text-inkPrimary';
     pWrap.appendChild(pInput);
 
+    const inputCostWrap = document.createElement('div');
+    inputCostWrap.innerHTML = '<label class="block text-[11px] text-inkMuted mb-1">Girdi $/1M token</label>';
+    const inputCostInput = document.createElement('input');
+    inputCostInput.type = 'number';
+    inputCostInput.step = '0.01';
+    inputCostInput.min = '0';
+    inputCostInput.max = '100000';
+    inputCostInput.value = String(model.input_cost_per_million ?? 0);
+    inputCostInput.className = 'w-full px-2.5 py-1 rounded-lg bg-surface border border-borderSubtle text-xs font-mono tabular-nums text-inkPrimary';
+    inputCostWrap.appendChild(inputCostInput);
+
+    const outputCostWrap = document.createElement('div');
+    outputCostWrap.innerHTML = '<label class="block text-[11px] text-inkMuted mb-1">Çıktı $/1M token</label>';
+    const outputCostInput = document.createElement('input');
+    outputCostInput.type = 'number';
+    outputCostInput.step = '0.01';
+    outputCostInput.min = '0';
+    outputCostInput.max = '100000';
+    outputCostInput.value = String(model.output_cost_per_million ?? 0);
+    outputCostInput.className = 'w-full px-2.5 py-1 rounded-lg bg-surface border border-borderSubtle text-xs font-mono tabular-nums text-inkPrimary';
+    outputCostWrap.appendChild(outputCostInput);
+
     const saveParamsBtn = document.createElement('button');
     saveParamsBtn.type = 'button';
     saveParamsBtn.className = 'px-3 py-1.5 rounded-lg bg-elevated hover:bg-[#34373b] border border-borderSubtle text-xs font-medium text-inkPrimary';
@@ -1730,6 +1865,8 @@ function renderModelsModalList() {
             temperature: Number(tInput.value),
             max_tokens: Number(mInput.value),
             top_p: Number(pInput.value),
+            input_cost_per_million: Number(inputCostInput.value),
+            output_cost_per_million: Number(outputCostInput.value),
           }),
         });
         await refreshModels();
@@ -1742,6 +1879,8 @@ function renderModelsModalList() {
     paramsRow.appendChild(tWrap);
     paramsRow.appendChild(mWrap);
     paramsRow.appendChild(pWrap);
+    paramsRow.appendChild(inputCostWrap);
+    paramsRow.appendChild(outputCostWrap);
     paramsRow.appendChild(saveParamsBtn);
 
     paramsToggleBtn.addEventListener('click', () => {
@@ -1931,6 +2070,96 @@ function autoResizeTextarea() {
 // =========================================================================
 
 function bindEvents() {
+  dom.promptTemplateSelect.addEventListener('change', () => {
+    const template = state.promptTemplates.find(
+      (item) => String(item.id) === dom.promptTemplateSelect.value,
+    );
+    if (!template) return;
+    dom.messageInput.value = template.content;
+    autoResizeTextarea();
+    dom.messageInput.focus();
+  });
+
+  dom.savePromptTemplateBtn.addEventListener('click', async () => {
+    const content = dom.messageInput.value.trim();
+    if (!content) {
+      showToast('Önce kaydedilecek prompt metnini yazın.');
+      return;
+    }
+    const name = window.prompt('Prompt şablonu adı:');
+    if (!name || !name.trim()) return;
+    try {
+      const template = await apiRequest('/api/prompts', {
+        method: 'POST',
+        body: JSON.stringify({ name, content }),
+      });
+      await loadPromptTemplates();
+      dom.promptTemplateSelect.value = String(template.id);
+      showToast('Prompt şablonu kaydedildi.');
+    } catch (err) {
+      showToast(`Şablon kaydedilemedi: ${err.message}`);
+    }
+  });
+
+  dom.deletePromptTemplateBtn.addEventListener('click', async () => {
+    const templateId = dom.promptTemplateSelect.value;
+    if (!templateId) {
+      showToast('Önce silinecek şablonu seçin.');
+      return;
+    }
+    if (!window.confirm('Seçili prompt şablonu silinsin mi?')) return;
+    try {
+      await apiRequest(`/api/prompts/${templateId}`, { method: 'DELETE' });
+      await loadPromptTemplates();
+      showToast('Prompt şablonu silindi.');
+    } catch (err) {
+      showToast(`Şablon silinemedi: ${err.message}`);
+    }
+  });
+
+  dom.usageBtn.addEventListener('click', showUsage);
+  dom.closeUsageBtn.addEventListener('click', () => {
+    dom.usageModal.classList.add('hidden');
+    dom.usageModal.classList.remove('flex');
+  });
+  dom.usageModal.addEventListener('click', (event) => {
+    if (event.target === dom.usageModal) {
+      dom.usageModal.classList.add('hidden');
+      dom.usageModal.classList.remove('flex');
+    }
+  });
+
+  dom.backupBtn.addEventListener('click', () => {
+    window.location.href = '/api/backup';
+  });
+  dom.restoreBtn.addEventListener('click', () => dom.restoreFileInput.click());
+  dom.restoreFileInput.addEventListener('change', async () => {
+    const file = dom.restoreFileInput.files?.[0];
+    if (!file) return;
+    if (!window.confirm('Geri yükleme mevcut veritabanının üzerine yazacak. Devam edilsin mi?')) {
+      dom.restoreFileInput.value = '';
+      return;
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const response = await fetch('/api/backup/restore', {
+        method: 'POST',
+        body: formData,
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.detail || `HTTP ${response.status}`);
+      }
+      showToast('Yedek geri yüklendi. Sayfa yenileniyor...');
+      window.setTimeout(() => window.location.reload(), 700);
+    } catch (err) {
+      showToast(`Yedek geri yüklenemedi: ${err.message}`);
+    } finally {
+      dom.restoreFileInput.value = '';
+    }
+  });
+
   dom.toggleSidebarBtn.addEventListener('click', toggleSidebar);
   dom.closeSidebarMobileBtn.addEventListener('click', closeMobileSidebar);
   dom.sidebarBackdrop.addEventListener('click', closeMobileSidebar);

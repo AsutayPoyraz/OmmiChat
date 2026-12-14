@@ -2,12 +2,16 @@
 
 from contextlib import asynccontextmanager
 import io
+import hmac
+import os
 from pathlib import Path
+import sqlite3
+import tempfile
+import time
 from typing import Literal, Optional
 import zipfile
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import (
     FileResponse,
     JSONResponse,
@@ -17,6 +21,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 import httpx
+from starlette.background import BackgroundTask
 
 try:
     from dotenv import load_dotenv
@@ -27,16 +32,23 @@ except ImportError:
 
 from app.database import (
     create_model,
+    create_database_backup,
+    create_prompt_template,
     delete_chat,
     delete_model,
+    delete_prompt_template,
     get_chat,
     get_model,
     init_db,
     list_chats,
     list_models,
+    list_prompt_templates,
     record_model_telemetry,
     reorder_models,
+    get_usage_summary,
+    restore_database_backup,
     update_chat_system_prompt,
+    update_chat_folder,
     update_model,
 )
 from app.presets import PROVIDER_PRESETS
@@ -56,11 +68,18 @@ from app.schemas import (
     ModelCreate,
     ModelOut,
     ModelUpdate,
+    PromptTemplateCreate,
+    ChatFolderUpdate,
     OpenAIChatCompletionRequest,
     RegenerateRequest,
     ReorderRequest,
     SystemPromptUpdate,
     TestResponse,
+    UsageSummaryOut,
+)
+from app.security import (
+    SecurityConfigurationError,
+    get_security_config,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -79,13 +98,39 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
-)
+
+@app.middleware("http")
+async def require_v1_token(request: Request, call_next):
+    path = request.url.path
+    if path != "/v1" and not path.startswith("/v1/"):
+        return await call_next(request)
+
+    try:
+        config = get_security_config()
+    except SecurityConfigurationError as exc:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": f"Server security configuration error: {exc}"},
+        )
+    if not config.api_token:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "OMNICHAT_API_TOKEN must be configured for /v1 access."},
+        )
+
+    authorization = request.headers.get("authorization", "")
+    scheme, _, credential = authorization.partition(" ")
+    if (
+        scheme.lower() == "bearer"
+        and config.api_token
+        and credential
+        and hmac.compare_digest(
+            credential.encode("utf-8"), config.api_token.encode("utf-8")
+        )
+    ):
+        return await call_next(request)
+    return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -139,6 +184,72 @@ async def api_delete_model(model_id: int) -> dict[str, bool]:
     if not deleted:
         raise HTTPException(status_code=404, detail="Model bulunamadı.")
     return {"deleted": True}
+
+
+@app.patch("/api/chats/{chat_id}/folder")
+async def api_update_chat_folder(chat_id: int, payload: ChatFolderUpdate):
+    updated = update_chat_folder(chat_id, payload.folder)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Sohbet bulunamadı.")
+    return updated
+
+
+@app.get("/api/prompts")
+async def api_list_prompt_templates():
+    return list_prompt_templates()
+
+
+@app.post("/api/prompts", status_code=201)
+async def api_create_prompt_template(payload: PromptTemplateCreate):
+    return create_prompt_template(payload.name, payload.content)
+
+
+@app.delete("/api/prompts/{template_id}")
+async def api_delete_prompt_template(template_id: int) -> dict[str, bool]:
+    if not delete_prompt_template(template_id):
+        raise HTTPException(status_code=404, detail="Prompt şablonu bulunamadı.")
+    return {"deleted": True}
+
+
+@app.get("/api/usage", response_model=UsageSummaryOut)
+async def api_usage_summary():
+    return get_usage_summary()
+
+
+@app.get("/api/backup", include_in_schema=False)
+async def api_download_backup():
+    backup_path = create_database_backup()
+    return FileResponse(
+        backup_path,
+        media_type="application/vnd.sqlite3",
+        filename=f"omnichat-backup-{int(time.time())}.db",
+        background=BackgroundTask(os.remove, backup_path),
+    )
+
+
+@app.post("/api/backup/restore")
+async def api_restore_backup(file: UploadFile = File(...)):
+    max_bytes = 100 * 1024 * 1024
+    fd, temp_path = tempfile.mkstemp(prefix="omnichat-restore-", suffix=".db")
+    total_bytes = 0
+    try:
+        with os.fdopen(fd, "wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413, detail="Yedek dosyası 100 MB sınırını aşıyor."
+                    )
+                target.write(chunk)
+        try:
+            restore_database_backup(temp_path)
+        except (ValueError, sqlite3.Error) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"restored": True}
+    finally:
+        await file.close()
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 @app.post("/api/models/{model_id}/test", response_model=TestResponse)
