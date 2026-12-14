@@ -21,13 +21,9 @@
 | **Chat Search, Edit & Regenerate** | Search across titles and message history, edit any user prompt in-place to re-run, or regenerate assistant replies with one click. |
 | **OpenAI-Compatible Local Proxy (`/v1`)** | Point VS Code, Cursor, Continue, or any OpenAI SDK client to `http://localhost:8000/v1` to leverage OmniChat's fallback router externally. |
 | **One-Click Health Probes & Telemetry** | Run live `"Reply with OK only"` latency checks, track average response times, token totals, and inspect skipped fallback models under assistant replies. |
-| **Encrypted Keys & `/v1` Token** | Provider keys are encrypted at rest using a key supplied outside the database; OpenAI-compatible `/v1` access requires a bearer token. The browser UI and `/api` do not require a password. |
-| **Chat Folders & Prompt Library** | Group chat history into folders and save reusable prompts for later use. |
-| **Usage Estimates** | Configure per-model input/output prices and review approximate token usage and estimated USD costs. |
-| **Database Backup & Restore** | Download a consistent SQLite backup and restore a validated backup from the interface. |
 | **Drag-and-Drop & Arrow Ranking** | Reorder models by dragging handles or clicking `▲` / `▼` priority controls, with atomic SQLite persistence. |
 | **Zero-Build Frontend** | No Node.js, Webpack, or Vite required. Runs directly with Tailwind CSS CDN, Marked.js, Highlight.js, and modular Vanilla ES6+ JavaScript. |
-| **SQLite WAL Persistence & Export** | Stores chats, messages, attachments, folders, prompts, and model settings in local SQLite WAL mode, with Markdown/JSON exports. Provider keys are encrypted in SQLite. |
+| **SQLite WAL Persistence & Export** | Stores models (with masked API key responses), chats, messages, attachments, and system prompts in local SQLite WAL mode, with Markdown/JSON exports. |
 
 ---
 
@@ -78,28 +74,11 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 3. Configure encryption and API access
-Copy `.env.example` to `.env` and replace the `OMNICHAT_MASTER_KEY` placeholder with a generated Fernet key:
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-Set a unique random `OMNICHAT_API_TOKEN` if you will connect an OpenAI-compatible client to `/v1`; that token is required for `/v1` requests. Keep `OMNICHAT_MASTER_KEY` safe and backed up separately from the database: losing it makes encrypted provider keys unrecoverable. Do not commit `.env`.
-
-### 4. Start the Server
+### 3. Start the Server
 ```bash
 uvicorn app.main:app --reload
 ```
-Open **`http://127.0.0.1:8000`**; no browser password is required. The browser UI and `/api` routes are unauthenticated, so keep the server bound to localhost. For remote use, place it behind an HTTPS reverse proxy that provides authentication. The `/v1` bearer token protects only `/v1`, not the browser UI or `/api`.
-
-To connect an OpenAI-compatible client, use `http://127.0.0.1:8000/v1` and send `Authorization: Bearer <OMNICHAT_API_TOKEN>`.
-
-## Usage estimates and backups
-
-Set each model's input and output price in USD per million tokens in **Model Sıralaması & API → Parametre**. OmniChat estimates text tokens from character count; prices are estimates, not provider billing records, and image-token charges may not be reflected. Open **Kullanım** for cumulative totals.
-
-Use **Veritabanını Yedekle** to download a SQLite backup. **Yedekten Geri Yükle** replaces current data after validating the backup. Backups contain encrypted API keys, so keep them private and retain the matching `OMNICHAT_MASTER_KEY`.
+Open **`http://127.0.0.1:8000`** in your browser. Click **"⚡ Model Sıralaması & API"** at the bottom of the sidebar to enter your API keys, test connections, and start chatting.
 
 ---
 

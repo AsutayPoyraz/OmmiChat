@@ -80,13 +80,6 @@
       </nav>
 
       <div class="p-3 border-t border-borderSubtle/60 space-y-2">
-        <button id="backupBtn" type="button" class="w-full px-3 py-2 rounded-xl bg-elevated hover:bg-[#323538] border border-borderSubtle/80 text-xs font-medium text-inkPrimary transition-colors">
-          Veritabanını Yedekle
-        </button>
-        <button id="restoreBtn" type="button" class="w-full px-3 py-2 rounded-xl bg-elevated hover:bg-[#323538] border border-borderSubtle/80 text-xs font-medium text-inkPrimary transition-colors">
-          Yedekten Geri Yükle
-        </button>
-        <input id="restoreFileInput" type="file" accept=".db,application/vnd.sqlite3" class="hidden" />
         <button id="openModelsModalBtn" type="button" class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-elevated hover:bg-[#323538] border border-borderSubtle/80 text-[13px] font-medium text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]">
           <span class="flex items-center gap-1.5 whitespace-nowrap">
             <span aria-hidden="true">⚡</span>
@@ -122,9 +115,6 @@
           <button id="systemPromptBtn" type="button" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Sistem Komutu ve Parametreleri Düzenle">
             <span class="hidden sm:inline">Sistem &amp; Ayarlar</span>
             <span class="sm:hidden">Ayar</span>
-          </button>
-          <button id="usageBtn" type="button" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0">
-            Kullanım
           </button>
 
           <button id="exportActiveMdBtn" type="button" class="hidden px-2.5 sm:px-3 py-1.5 rounded-xl bg-surface hover:bg-elevated border border-borderSubtle text-xs sm:text-sm font-medium text-inkMuted hover:text-inkPrimary transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4285f4]" aria-label="Aktif sohbeti Markdown olarak dışa aktar">
@@ -216,14 +206,6 @@
       <!-- Bottom Input Bar -->
       <footer class="shrink-0 px-4 md:px-6 pb-4 pt-2 bg-canvas">
         <div class="max-w-3xl mx-auto">
-          <div class="flex items-center gap-2 mb-2">
-            <label for="promptTemplateSelect" class="sr-only">Prompt şablonu seç</label>
-            <select id="promptTemplateSelect" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-surface border border-borderSubtle text-xs text-inkMuted">
-              <option value="">Prompt şablonu seç...</option>
-            </select>
-            <button id="savePromptTemplateBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-surface border border-borderSubtle text-xs text-inkMuted hover:text-inkPrimary">Şablon kaydet</button>
-            <button id="deletePromptTemplateBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-surface border border-borderSubtle text-xs text-inkMuted hover:text-red-300">Sil</button>
-          </div>
           <!-- Attachment Preview Strip -->
           <div id="attachmentPreviewBar" class="hidden flex-wrap gap-2 mb-2 px-1"></div>
 
@@ -269,18 +251,6 @@
       </footer>
     </div>
   </div>
-
-  <section id="usageModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="usageTitle">
-    <div class="w-full max-w-xl max-h-[85dvh] overflow-y-auto rounded-2xl bg-surface border border-borderSubtle p-5 space-y-4">
-      <div class="flex items-center justify-between gap-3">
-        <h2 id="usageTitle" class="text-lg font-bold">Kullanım ve tahmini maliyet</h2>
-        <button id="closeUsageBtn" type="button" class="px-2 py-1 rounded bg-elevated text-sm">Kapat</button>
-      </div>
-      <p class="text-xs text-inkMuted">Token ve maliyet değerleri yaklaşık metin tahminidir; görsel kullanımı ve sağlayıcı faturaları dahil olmayabilir.</p>
-      <div id="usageSummary" class="text-sm space-y-2"></div>
-      <div id="usageModelList" class="space-y-2"></div>
-    </div>
-  </section>
 
   <!-- Model Ranking & API Modal -->
   <div id="modelsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modelsModalTitle">

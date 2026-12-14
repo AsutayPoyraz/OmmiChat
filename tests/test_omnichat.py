@@ -80,31 +80,12 @@ class OmniChatTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp_dir.name, "test_omnichat.db")
-        self.previous_env = {
-            key: os.environ.get(key)
-            for key in (
-                "OMNICHAT_DB_PATH",
-                "OMNICHAT_PASSWORD",
-                "OMNICHAT_MASTER_KEY",
-                "OMNICHAT_API_TOKEN",
-            )
-        }
         os.environ["OMNICHAT_DB_PATH"] = self.db_path
-        os.environ.pop("OMNICHAT_PASSWORD", None)
-        os.environ["OMNICHAT_MASTER_KEY"] = (
-            "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
-        )
-        os.environ["OMNICHAT_API_TOKEN"] = "test-api-token"
         database.init_db(self.db_path)
         self.client = TestClient(app)
 
     def tearDown(self):
         self.tmp_dir.cleanup()
-        for key, value in self.previous_env.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
 
     def test_seeded_models_and_presets(self):
         presets_res = self.client.get("/api/presets")
@@ -117,123 +98,6 @@ class OmniChatTestCase(unittest.TestCase):
         self.assertEqual(len(models), 8)
         self.assertEqual([m["priority_order"] for m in models], list(range(1, 9)))
         self.assertEqual(models[0]["display_name"], "Gemini 2.5 Flash")
-
-    def test_api_does_not_allow_cross_origin_browser_access(self):
-        response = self.client.get(
-            "/api/models", headers={"Origin": "https://untrusted.example"}
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("access-control-allow-origin", response.headers)
-
-    def test_web_api_is_open_and_v1_requires_bearer_token(self):
-        unauthenticated = TestClient(app)
-        self.assertEqual(unauthenticated.get("/api/models").status_code, 200)
-        self.assertEqual(unauthenticated.get("/api/auth/status").status_code, 404)
-        self.assertEqual(unauthenticated.get("/v1/models").status_code, 401)
-
-        bearer = TestClient(app)
-        self.assertEqual(
-            bearer.get(
-                "/v1/models", headers={"Authorization": "Bearer invalid-token"}
-            ).status_code,
-            401,
-        )
-        response = bearer.get(
-            "/v1/models", headers={"Authorization": "Bearer test-api-token"}
-        )
-        self.assertEqual(response.status_code, 200)
-
-        configured_token = os.environ.pop("OMNICHAT_API_TOKEN")
-        try:
-            self.assertEqual(bearer.get("/v1/models").status_code, 503)
-        finally:
-            os.environ["OMNICHAT_API_TOKEN"] = configured_token
-
-    def test_api_keys_are_encrypted_and_legacy_keys_migrate(self):
-        model_id = self.client.get("/api/models").json()[0]["id"]
-        secret = "plain-test-secret"
-        conn = database.get_connection(self.db_path)
-        try:
-            conn.execute(
-                "UPDATE models SET api_key = ? WHERE id = ?", (secret, model_id)
-            )
-            conn.commit()
-        finally:
-            conn.close()
-
-        database.init_db(self.db_path)
-        conn = database.get_connection(self.db_path)
-        try:
-            stored = conn.execute(
-                "SELECT api_key FROM models WHERE id = ?", (model_id,)
-            ).fetchone()["api_key"]
-        finally:
-            conn.close()
-        self.assertTrue(stored.startswith("enc:v1:"))
-        self.assertNotIn(secret, stored)
-        self.assertEqual(
-            database.get_model(model_id, mask_keys=False, db_path=self.db_path)["api_key"],
-            secret,
-        )
-
-    def test_chat_folders_prompt_templates_usage_and_backup_restore(self):
-        created_chat = database.create_chat("Organized chat", db_path=self.db_path)
-        folder_response = self.client.patch(
-            f"/api/chats/{created_chat['id']}/folder",
-            json={"folder": "Projects"},
-        )
-        self.assertEqual(folder_response.status_code, 200)
-        self.assertEqual(folder_response.json()["folder"], "Projects")
-        self.assertEqual(
-            self.client.get("/api/chats").json()[0]["folder"], "Projects"
-        )
-
-        prompt = self.client.post(
-            "/api/prompts",
-            json={"name": "Code review", "content": "Review this code carefully."},
-        )
-        self.assertEqual(prompt.status_code, 201)
-        self.assertEqual(self.client.get("/api/prompts").json()[0]["name"], "Code review")
-
-        model_id = self.client.get("/api/models").json()[0]["id"]
-        self.client.patch(
-            f"/api/models/{model_id}",
-            json={"input_cost_per_million": 2, "output_cost_per_million": 4},
-        )
-        database.record_model_telemetry(
-            model_id,
-            success=True,
-            latency_ms=10,
-            tokens=100,
-            prompt_tokens=200,
-            db_path=self.db_path,
-        )
-        usage = self.client.get("/api/usage").json()
-        self.assertEqual(usage["prompt_tokens"], 200)
-        self.assertEqual(usage["completion_tokens"], 100)
-        self.assertAlmostEqual(usage["estimated_cost_usd"], 0.0008)
-        self.assertEqual(self.client.delete(f"/api/models/{model_id}").status_code, 200)
-        self.assertAlmostEqual(
-            self.client.get("/api/usage").json()["estimated_cost_usd"], 0.0008
-        )
-
-        backup = self.client.get("/api/backup")
-        self.assertEqual(backup.status_code, 200)
-        self.assertEqual(backup.content[:16], b"SQLite format 3\x00")
-        later_chat = database.create_chat("Must be removed by restore", db_path=self.db_path)
-        restore = self.client.post(
-            "/api/backup/restore",
-            files={"file": ("omnichat.db", backup.content, "application/vnd.sqlite3")},
-        )
-        self.assertEqual(restore.status_code, 200)
-        restored_chats = self.client.get("/api/chats").json()
-        self.assertIn(created_chat["id"], [chat["id"] for chat in restored_chats])
-        self.assertNotIn(later_chat["id"], [chat["id"] for chat in restored_chats])
-        invalid_restore = self.client.post(
-            "/api/backup/restore",
-            files={"file": ("invalid.db", b"not a database", "application/octet-stream")},
-        )
-        self.assertEqual(invalid_restore.status_code, 400)
 
     def test_api_key_masking_and_preservation(self):
         models = self.client.get("/api/models").json()
@@ -333,8 +197,6 @@ class OmniChatTestCase(unittest.TestCase):
                 "api_key": "sk-test-ok-1234",
                 "tier": "local",
                 "is_enabled": True,
-                "input_cost_per_million": 2,
-                "output_cost_per_million": 4,
             },
         ).json()
 
@@ -372,8 +234,6 @@ class OmniChatTestCase(unittest.TestCase):
         detail = self.client.get(f"/api/chats/{chat_id}").json()
         self.assertEqual(len(detail["messages"]), 2)
         self.assertEqual(detail["messages"][1]["content"], "Merhaba OmniChat!")
-        self.assertGreater(detail["messages"][1]["prompt_token_count"], 0)
-        self.assertGreater(detail["messages"][1]["estimated_cost_usd"], 0)
         self.assertEqual(detail["messages"][1]["fallback_logs"][0]["model_id"], m_fail["id"])
 
         md_export = self.client.get(f"/api/chats/{chat_id}/export?format=markdown")
@@ -508,8 +368,7 @@ class OmniChatTestCase(unittest.TestCase):
         self.assertIn("event: arena_complete", arena_sse)
 
         # 5. OpenAI-compatible local proxy (/v1/models & /v1/chat/completions)
-        v1_headers = {"Authorization": "Bearer test-api-token"}
-        v1_models = self.client.get("/v1/models", headers=v1_headers)
+        v1_models = self.client.get("/v1/models")
         self.assertEqual(v1_models.status_code, 200)
         self.assertEqual(v1_models.json()["object"], "list")
 
@@ -520,7 +379,6 @@ class OmniChatTestCase(unittest.TestCase):
                 "messages": [{"role": "user", "content": "Hi"}],
                 "stream": False,
             },
-            headers=v1_headers,
         )
         self.assertEqual(v1_chat.status_code, 200)
         self.assertEqual(
